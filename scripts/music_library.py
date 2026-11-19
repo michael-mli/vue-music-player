@@ -1,10 +1,25 @@
 """Resolve legacy and published Dig songs for offline ingestion tools."""
+from contextlib import closing
 from functools import cached_property
 import os
 from pathlib import Path
 import re
 import shlex
 import sqlite3
+
+
+def server_settings():
+    settings = {}
+    config = Path(__file__).resolve().parent.parent / '.env.server'
+    if config.is_file():
+        for line in config.read_text().splitlines():
+            match = re.match(r'\s*(?:export\s+)?(DATA_DIR|DIG_MUSIC_DIR|MUSIC_DIR|WEB_ROOT|DIG_SOURCE_URL)\s*=\s*(.*)', line)
+            if match:
+                values = shlex.split(match[2], comments=True)
+                if values:
+                    settings[match[1]] = values[0]
+    settings.update(os.environ)
+    return settings
 
 
 class MusicLibrary:
@@ -16,17 +31,8 @@ class MusicLibrary:
     @classmethod
     def from_environment(cls):
         # Direct CLI runs need the same storage paths as the backend. Read only
-        # path settings, without sourcing a shell file or exposing credentials.
-        settings = {}
-        config = Path(__file__).resolve().parent.parent / '.env.server'
-        if config.is_file():
-            for line in config.read_text().splitlines():
-                match = re.match(r'\s*(?:export\s+)?(DATA_DIR|DIG_MUSIC_DIR|MUSIC_DIR|WEB_ROOT)\s*=\s*(.*)', line)
-                if match:
-                    values = shlex.split(match[2], comments=True)
-                    if values:
-                        settings[match[1]] = values[0]
-        settings.update(os.environ)
+        # the ingestion settings without sourcing the file as shell code.
+        settings = server_settings()
         web = Path(settings.get('WEB_ROOT', '/var/www/html/others/music'))
         data = Path(settings.get('DATA_DIR', str(web / '_auth')))
         return cls(settings.get('MUSIC_DIR', str(web / 'data')),
@@ -36,13 +42,13 @@ class MusicLibrary:
     def imported(self):
         if not self.database.is_file():
             return {}
-        with sqlite3.connect(self.database.resolve().as_uri() + '?mode=ro', uri=True) as db:
+        with closing(sqlite3.connect(self.database.resolve().as_uri() + '?mode=ro', uri=True)) as db:
             db.row_factory = sqlite3.Row
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='imported_songs'").fetchone():
                 return {}
             columns = {row['name'] for row in db.execute('PRAGMA table_info(imported_songs)')}
-            mode = ',lyrics_mode' if 'lyrics_mode' in columns else ''
-            return {row['id']: dict(row) for row in db.execute('SELECT id,title,artist,album,duration' + mode + ' FROM imported_songs')}
+            optional = ''.join(',' + key for key in ('lyrics_mode', 'source', 'source_id') if key in columns)
+            return {row['id']: dict(row) for row in db.execute('SELECT id,title,artist,album,duration' + optional + ' FROM imported_songs')}
 
     def root(self, song_id):
         return self.import_root if song_id in self.imported else self.legacy_root

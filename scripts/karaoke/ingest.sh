@@ -7,9 +7,8 @@
 #   ingest.sh --auto              # find source songs that have no instrumental yet
 #
 # Instrumental generation is distributed across the ready direct-SSH GPU pool. The script
-# exits before publishing if no worker or any generated file is unavailable. Posters live
-# on the shared /data mount (visible to both hosts automatically); /karaoke and /synced
-# are rsynced to mc3.
+# exits before publishing karaoke if no worker or generated file is available. Posters
+# use the resolved legacy or import store; /karaoke and /synced are rsynced to mc3.
 set -euo pipefail
 
 REPO=/home/mli/others/vue-music-player
@@ -44,14 +43,14 @@ IDS=$(echo "$IDS" | tr ' ' '\n' | grep -E '^[0-9]+$' | sort -n | tr '\n' ' ')
 CSV=$(echo "$IDS" | tr ' ' ',' | sed 's/,$//')
 echo "ingesting ids: $IDS"
 
-# Fail before doing any other ingest work. The API performs the same check before it
-# creates a job; this protects direct script runs and the race where the pool stops later.
-echo "== GPU preflight =="
-"$PY" "$GPU_POOL" status --require-ready
-
-# ---- 1. posters (same-title library reuse, then iTunes) ---------------------------------------------------------------
+# ---- 1. posters -----------------------------------------------------------------------
+# A new import is already playable. Cover lookup works without karaoke workers.
 echo "== posters =="
 MUSIC_DIR=$MUSIC_MOUNT "$PY" "$REPO/scripts/fetch_posters.py" --only "$CSV" || true
+
+# Stop before lyric and instrumental processing if the pool is unavailable.
+echo "== GPU preflight =="
+"$PY" "$GPU_POOL" status --require-ready
 
 # ---- 2. synced lyrics (LRCLIB) ---------------------------------------------------------
 echo "== synced lyrics =="

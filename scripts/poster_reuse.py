@@ -43,6 +43,32 @@ def usable_title(title):
                 and not key.endswith('.mp3'))
 
 
+def same_recording(target, candidate):
+    def title(text):
+        text = re.sub(r'[,、，。.!?！？]+', '', title_key(text))
+        return normalize(re.sub(r'\s*([()])\s*', r'\1', text))
+
+    def artists(text):
+        separators = r'(?<![a-z])&|&(?![a-z])|\s+and\s+|[,、;/]'
+        return {part.strip() for part in re.split(separators, normalize(text)) if part.strip()}
+
+    artist = artists(target.get('artist'))
+    if not artist or artist != artists(candidate.get('artist')):
+        return False
+    name = title(target.get('title'))
+    if not name or name != title(candidate.get('title')):
+        return False
+    try:
+        duration = float(target.get('duration') or 0)
+        candidate_duration = float(candidate.get('duration') or 0)
+    except (ValueError, TypeError):
+        return False
+    if duration > 0 and candidate_duration > 0:
+        return abs(duration - candidate_duration) <= 4
+    album = normalize(target.get('album'))
+    return bool(album and album == normalize(candidate.get('album')))
+
+
 def valid_poster(path):
     try:
         if path.stat().st_size < MIN_VALID_BYTES:
@@ -73,7 +99,7 @@ class PosterIndex:
 
     def record(self, sid):
         if sid not in self.records:
-            meta = self.library.imported.get(sid) or self.metadata.get(str(sid), {})
+            meta = self.metadata_for(sid)
             title = meta.get('title', '')
             if not usable_title(title):
                 try:
@@ -84,6 +110,9 @@ class PosterIndex:
             self.records[sid] = {'id': sid, 'title': title if usable_title(title) else '',
                                  'artist': meta.get('artist', '') or ''}
         return self.records[sid]
+
+    def metadata_for(self, sid):
+        return self.library.imported.get(sid) or self.metadata.get(str(sid), {})
 
     def add(self, sid):
         record = self.record(sid)
@@ -105,7 +134,7 @@ class PosterIndex:
     def valid_donor(self, sid):
         return valid_poster(self.library.poster(sid))
 
-    def find(self, sid):
+    def find(self, sid, *, matching_recording=False):
         self.build()
         target = self.record(sid)
         if not target['title']:
@@ -117,7 +146,12 @@ class PosterIndex:
                 not (artist and normalize(self.record(donor)['artist']) == artist),
                 title_key(self.record(donor)['title']) != key, donor))
             for donor in candidates:
-                if donor != sid and self.valid_donor(donor):
+                if donor == sid:
+                    continue
+                if matching_recording and not same_recording({**self.metadata_for(sid), **target},
+                                                              {**self.metadata_for(donor), **self.record(donor)}):
+                    continue
+                if self.valid_donor(donor):
                     return {**target, 'donor_id': donor, 'donor_title': self.record(donor)['title'],
                             'donor_artist': self.record(donor)['artist'],
                             'match': 'base-title' if versions else 'exact-title'}

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Reuse same-title library covers, then fetch missing posters from the iTunes Search API.
+Find missing posters for legacy songs and Song Digging imports.
 
-For each published legacy or Dig song, keep valid existing artwork, then reuse a
-same-title library poster before querying iTunes. Copies use the song's resolved
-legacy/import poster directory. --force still attempts an iTunes refresh first.
+For Dig imports, check the original provider ID and other music catalogs before
+trying a matching library or iTunes recording. Legacy songs keep the same-title
+reuse and iTunes workflow. Valid posters are kept unless --force is used.
 
 Use --reuse-only for an offline backfill, --dry-run to preview matches without
 writing posters, and --report PATH to save donor IDs and remaining misses.
@@ -21,16 +21,17 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from music_library import library
+from music_library import library, server_settings
 from poster_reuse import PosterIndex, valid_poster
+from poster_sources import ImportedPosterSearch, save_cover
 from pathlib import Path
 
 ITUNES_URL = "https://itunes.apple.com/search"
-MIN_VALID_BYTES = 1500          # smaller than this = not a real image
 SLEEP_OK = 0.35                 # polite delay between successful requests
 SLEEP_429 = 12                  # backoff when rate-limited
 MAX_RETRIES = 4
 UA = "Mozilla/5.0 (poster-fetch; +music-player)"
+DEFAULT_DIG_SOURCE = 'https://music.zkkp.nyc.mn/music'
 
 
 def read_title(song_id: int) -> str | None:
@@ -80,23 +81,15 @@ def itunes_artwork(title: str) -> str | None:
     return None
 
 
-def download(url: str, dest: str) -> bool:
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            blob = resp.read()
-    except Exception:
-        return False
-    if len(blob) < MIN_VALID_BYTES:
-        return False
-    tmp = dest + ".tmp"
-    with open(tmp, "wb") as f:
-        f.write(blob)
-    if not valid_poster(Path(tmp)):
-        os.unlink(tmp)
-        return False
-    os.replace(tmp, dest)
-    return True
+def fetch_fallback(search, record, dest, *, force):
+    if search:
+        if search.from_itunes(dest, force=force):
+            return 'MATCHED ITUNES', ''
+        return None, 'NO_MATCHED_ART'
+    url = itunes_artwork(f"{record['title']} {record['artist']}".strip())
+    downloaded = url and save_cover(url, dest, time.monotonic() + 30, force=force)
+    time.sleep(SLEEP_OK)
+    return ('DOWNLOADED', '') if downloaded else (None, 'DL_FAIL' if url else 'NO_ART')
 
 
 def main() -> int:
@@ -111,14 +104,16 @@ def main() -> int:
     ap.add_argument("--metadata", default=os.path.join(os.environ.get('WEB_ROOT', '/var/www/html/others/music'), 'metadata.json'))
     args = ap.parse_args()
 
-    ids = library.ids()
     if args.only:
         requested = {int(x) for x in args.only.split(',') if x.strip()}
-        ids = [sid for sid in ids if sid in requested]
+        ids = [sid for sid in sorted(requested) if sid in library.imported
+               or (library.audio(sid).is_file() and library.audio(sid).stat().st_size > 0)]
     else:
-        ids = [sid for sid in ids if sid >= args.start and (args.max is None or sid <= args.max)]
+        ids = [sid for sid in library.ids() if sid >= args.start and (args.max is None or sid <= args.max)]
     index = PosterIndex(library, args.metadata)
+    dig_source = server_settings().get('DIG_SOURCE_URL') or DEFAULT_DIG_SOURCE
     report = {'total': len(ids), 'existing': 0, 'downloaded': 0, 'reused': [], 'unmatched': [], 'errors': [], 'dry_run': args.dry_run}
+    offline = args.reuse_only or args.dry_run
 
     def log(sid, name, line):
         folder = library.poster(sid).parent
@@ -128,44 +123,47 @@ def main() -> int:
 
     for n, sid in enumerate(ids, 1):
         dest = library.poster(sid)
-        if valid_poster(dest) and (not args.force or args.dry_run or args.reuse_only):
+        if valid_poster(dest) and (not args.force or offline):
             report['existing'] += 1
             continue
         record = index.record(sid)
-        match = index.find(sid)
-        if match and (not args.force or args.dry_run or args.reuse_only):
-            try:
-                if args.dry_run or index.copy(match):
+        imported = library.imported.get(sid, {})
+        strict_match = bool(imported.get('source') and imported.get('source_id')) and not args.reuse_only
+        search = None
+        source = None
+        miss_reason = 'NO_TITLE'
+        try:
+            if not offline and record['title']:
+                if strict_match:
+                    search = ImportedPosterSearch(dig_source, {**imported, **record})
+                    source = search.from_catalogs(dest, force=args.force)
+                if not source and args.force:
+                    source, miss_reason = fetch_fallback(search, record, dest, force=True)
+
+            if not source:
+                match = index.find(sid, matching_recording=strict_match)
+                if match and (args.dry_run or index.copy(match)):
                     report['reused'].append(match)
                     print(f"{'WOULD REUSE' if args.dry_run else 'REUSED'} #{sid} {record['title']} <- #{match['donor_id']} {match['donor_title']}", flush=True)
                     if not args.dry_run:
                         log(sid, '_reuse.jsonl', json.dumps(match, ensure_ascii=False))
-                continue
-            except (OSError, ValueError) as error:
-                report['errors'].append({'id': sid, 'error': str(error)})
-                print(f"REUSE FAILED #{sid}: {error}", flush=True)
-        if args.reuse_only or args.dry_run:
-            report['unmatched'].append(record)
-            continue
-        title = record['title']
-        if not title:
-            report['unmatched'].append(record)
-            log(sid, '_misses.log', f"{sid}\tNO_TITLE")
-            continue
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        url = itunes_artwork(f"{title} {record['artist']}".strip())
-        if url and download(url, str(dest)):
-            report['downloaded'] += 1
-            index.valid_donor.cache_clear()
-            index.add(sid)
-            print(f"[{n}/{len(ids)}] DOWNLOADED #{sid} {title}", flush=True)
-        elif match and index.copy(match):
-            report['reused'].append(match)
-            log(sid, '_reuse.jsonl', json.dumps(match, ensure_ascii=False))
-        else:
-            report['unmatched'].append(record)
-            log(sid, '_misses.log', f"{sid}\t{'DL_FAIL' if url else 'NO_ART'}\t{title}")
-        time.sleep(SLEEP_OK)
+                    continue
+                if not offline and not args.force and record['title']:
+                    source, miss_reason = fetch_fallback(search, record, dest, force=False)
+
+            if source:
+                report['downloaded'] += 1
+                index.valid_donor.cache_clear()
+                print(f"[{n}/{len(ids)}] {source} #{sid} {record['title']}", flush=True)
+            elif not offline and not args.force and valid_poster(dest):
+                report['existing'] += 1
+            else:
+                report['unmatched'].append(record)
+                if not offline:
+                    log(sid, '_misses.log', f"{sid}\t{miss_reason}\t{record['title']}")
+        except (OSError, ValueError) as error:
+            report['errors'].append({'id': sid, 'error': str(error)})
+            print(f"POSTER FAILED #{sid}: {error}", flush=True)
 
     if args.report:
         Path(args.report).write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
