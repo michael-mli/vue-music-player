@@ -9,6 +9,19 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+      (function () {
+        var siteId = location.hostname === 'mc3.micsapp.com'
+          ? 'sp_40SLnM96zpP0R4cGRHFl0iGp'
+          : 'sp_BerjxDDcwOEGFyoP796Zpyj0';
+        var s = document.createElement('script');
+        s.src = 'https://sp.micstec.com/tracker.js?v=1';
+        s.async = false;
+        s.setAttribute('data-site', siteId);
+        s.setAttribute('data-mode', 'aggregate');
+        document.head.appendChild(s);
+      })();
+    </script>
   </head>
   <body class="bg-spotify-black text-white">
     <div id="app"></div>
