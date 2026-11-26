@@ -1,6 +1,6 @@
 <template>
   <aside class="w-full lg:w-80 bg-light-card dark:bg-spotify-dark border-l border-light-border dark:border-spotify-light flex flex-col">
-    <div class="p-4 border-b border-light-border dark:border-spotify-light flex items-center justify-between">
+    <div class="p-4 border-b border-light-border dark:border-spotify-light flex flex-wrap items-center justify-between gap-2">
       <h2 class="text-lg font-bold text-light-text-primary dark:text-white flex items-center gap-2">
         {{ $t('lyrics.title') }}
         <span
@@ -8,7 +8,19 @@
           class="text-[10px] uppercase tracking-wide font-semibold px-1.5 py-0.5 rounded bg-spotify-green/20 text-spotify-green"
         >{{ $t('lyrics.synced') }}</span>
       </h2>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Auto-scroll toggle -->
+        <button
+          v-if="!(lyricsMode === 'auto' && hasSynced)"
+          @click="toggleAutoScroll"
+          class="p-1 rounded-full transition-colors duration-200"
+          :class="autoScroll
+            ? 'text-spotify-green hover:text-green-400'
+            : 'text-light-text-secondary dark:text-gray-400 hover:text-light-text-primary dark:hover:text-white'"
+          :title="autoScroll ? $t('lyrics.scrollOn') : $t('lyrics.scrollOff')"
+        >
+          <ArrowsUpDownIcon class="w-5 h-5" />
+        </button>
         <!-- Manual/synced lyric mode toggle (only meaningful when the song has sync data) -->
         <div
           v-if="hasSynced"
@@ -29,22 +41,17 @@
               : 'text-light-text-secondary dark:text-gray-400 hover:text-light-text-primary dark:hover:text-white'"
           >{{ $t('lyrics.manual') }}</button>
         </div>
-        <!-- Auto-scroll toggle -->
-        <button 
-          v-if="!(lyricsMode === 'auto' && hasSynced)"
-          @click="toggleAutoScroll"
-          class="p-1 rounded-full transition-colors duration-200"
-          :class="autoScroll 
-            ? 'text-spotify-green hover:text-green-400' 
-            : 'text-light-text-secondary dark:text-gray-400 hover:text-light-text-primary dark:hover:text-white'"
-          :title="autoScroll ? $t('lyrics.scrollOn') : $t('lyrics.scrollOff')"
-        >
-          <ArrowsUpDownIcon class="w-5 h-5" />
-        </button>
-        <button 
+        <button
+          type="button"
+          @click="$emit('close')"
+          @keydown.space.stop
+          class="whitespace-nowrap rounded-full border border-light-border px-2.5 py-1.5 text-xs font-medium text-light-text-primary transition-colors hover:bg-light-bg dark:border-spotify-light dark:text-white dark:hover:bg-spotify-light"
+        >{{ $t('lyrics.close') }}</button>
+        <button
+          type="button"
           @click="$emit('close')"
           class="lg:hidden p-1 rounded-full text-light-text-secondary dark:text-gray-400 hover:text-light-text-primary dark:hover:text-white transition-colors duration-200"
-          aria-label="Close lyrics"
+          :aria-label="$t('lyrics.close')"
         >
           <XMarkIcon class="w-5 h-5" />
         </button>

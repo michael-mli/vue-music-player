@@ -529,7 +529,8 @@
     "scrollOn": "自动滚动已开启",
     "scrollOff": "自动滚动已关闭",
     "synced": "已同步",
-    "manual": "原歌词"
+    "manual": "原歌词",
+    "close": "关闭歌词"
   },
   "karaoke": {
     "guide": {

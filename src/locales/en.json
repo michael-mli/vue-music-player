@@ -529,7 +529,8 @@
     "scrollOn": "Auto-scroll on",
     "scrollOff": "Auto-scroll off",
     "synced": "Synced",
-    "manual": "Manual"
+    "manual": "Manual",
+    "close": "Close lyric"
   },
   "karaoke": {
     "guide": {
