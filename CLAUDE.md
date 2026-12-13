@@ -6,6 +6,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This is a modern Vue.js 3 music player application designed to replace an existing PHP-based music player while maintaining compatibility with the current file structure. It features a Spotify-inspired design, PWA capabilities, and supports existing music files and playlists.
 
+## Git Workflow
+
+- Work directly on `main`. Do not create feature branches, worktrees or pull requests, and do not merge branches: commit straight to `main` and push to `origin main`.
+- Deploy after committing with `./deploy_all.sh`. It builds, copies `dist/` to the local web root (`/var/www/html/others/music/`), then ships it to `mc3.micsapp.com` (`deploy_remote.sh`).
+
 ## Development Commands
 
 ### Core Development

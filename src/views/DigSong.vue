@@ -47,6 +47,14 @@
             <p class="text-xs text-spotify-green mb-1">{{ t('dig.preview') }}</p>
             <p class="font-medium break-words text-light-text-primary dark:text-white">{{ previewSong?.title }}</p>
             <p class="text-sm text-light-text-secondary dark:text-gray-400">{{ previewSong?.artist }}</p>
+            <RouterLink v-if="previewSong?.libraryId" :to="{ path: '/music', query: { song: previewSong.libraryId } }"
+              class="inline-block mt-3 text-sm text-spotify-green font-medium">
+              {{ t('dig.inLibrary', { id: previewSong.libraryId }) }}
+            </RouterLink>
+            <button v-else-if="previewSong" @click="add(previewSong)" :disabled="importing || searching"
+              class="mt-3 px-4 py-2 rounded-full bg-spotify-green text-black text-sm font-semibold hover:bg-green-400 disabled:opacity-50">
+              {{ activeJob?.key === previewSong.key ? t('dig.adding') : t('dig.add') }}
+            </button>
           </div>
           <button @click="stopPreview" :aria-label="t('dig.closePreview')" class="p-1 text-light-text-secondary dark:text-gray-400 hover:text-spotify-green">
             <XMarkIcon class="w-5 h-5" />
