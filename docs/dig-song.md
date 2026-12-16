@@ -82,7 +82,11 @@ A failed playback invalidates its cached positive verdict and marks that version
 
 ## Private music source
 
-Production uses a local go-music-dl v1.1.0 instance at `http://127.0.0.1:3130/music`. Both music.micstec.com and mc3.micsapp.com use it through their shared backend. The external demo's EdgeOne verification is no longer involved.
+Production uses a local go-music-dl v1.1.10 instance at `http://127.0.0.1:3130/music`. Both music.micstec.com and mc3.micsapp.com use it through their shared backend. The external demo's EdgeOne verification is no longer involved.
+
+Searches name their sources explicitly (`SEARCH_SOURCES` in `server/dig-provider.js`): NetEase, QQ, Kugou, Kuwo, Migu and Qianqian. Upstream's defaults also include Apple Music, which is left out because it reports full durations but only serves 90-second clips.
+
+The previous/next buttons appear only when a search has more than 20 results. If they disappear for every search, check whether individual sources have stopped returning results (`/music/search?q=...&type=song&sources=netease`); platform API changes usually need a newer go-music-dl release.
 
 Install or restart the pinned official Linux amd64 release with:
 

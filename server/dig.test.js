@@ -59,6 +59,8 @@ test('adapter uses verified endpoints and the exact source/id/extra for audio an
   assert.equal(urls[0].pathname, '/music/search')
   assert.equal(urls[0].searchParams.get('q'), 'Test & Song')
   assert.equal(urls[0].searchParams.get('page'), '2')
+  // Apple only serves 90-second clips, so the source list must stay explicit.
+  assert.deepEqual(urls[0].searchParams.getAll('sources'), ['netease', 'qq', 'kugou', 'kuwo', 'migu', 'qianqian'])
   assert.equal(await provider.lyrics(result.songs[0]), LRC)
   await provider.download(result.songs[0], path.join(root, 'source'))
   for (const url of urls.slice(1)) {

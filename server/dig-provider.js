@@ -24,6 +24,11 @@ export function validateAudioSample(sample, signal) {
   })
 }
 
+// Search these sources explicitly: upstream's own defaults change between releases
+// and now include Apple Music, which lists full durations but only serves 90-second
+// clips that would be imported as if they were complete songs.
+export const SEARCH_SOURCES = ['netease', 'qq', 'kugou', 'kuwo', 'migu', 'qianqian']
+
 export class DigError extends Error {
   constructor(code, message, status = 502) {
     super(message)
@@ -240,7 +245,10 @@ export function createDigProvider({ baseUrl = 'https://music.zkkp.nyc.mn/music',
       return new Response(body, { status: response.status, headers: response.headers })
     },
     async search(query, page) {
-      const body = await request('search', { q: query, type: 'song', page: String(page), page_size: '20' }, 5 * 1024 * 1024, 45000)
+      const body = await request('search', [
+        ['q', query], ['type', 'song'], ['page', String(page)], ['page_size', '20'],
+        ...SEARCH_SOURCES.map((source) => ['sources', source]),
+      ], 5 * 1024 * 1024, 45000)
       return parseSearchHtml(body.toString('utf8'))
     },
     async lyrics(song, options = {}) {

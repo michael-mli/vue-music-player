@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Install the pinned upstream binary and keep its persistent data outside releases.
 set -euo pipefail
-VERSION=v1.1.0
-ARCHIVE_SHA256=347a519d3ec16e5e943410b931f80bd80f7e3c5bd3c4b42a6036fc9201a8aade
+VERSION=v1.1.10
+ARCHIVE_SHA256=2b00e5b962401ca453096b40da15d9fec62d7ad284a298add559882bdd8d4bf1
 REPO_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SOURCE_DIR="$HOME/.local/share/mics-music-source"
 STAGING_DIR=$(mktemp -d)
