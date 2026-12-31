@@ -1,6 +1,6 @@
 <template>
   <!-- Mobile Layout -->
-  <div class="shrink-0 bg-light-card dark:bg-spotify-dark border-t border-light-border dark:border-spotify-light sm:hidden z-40">
+  <div data-song-swipe class="shrink-0 bg-light-card dark:bg-spotify-dark border-t border-light-border dark:border-spotify-light sm:hidden z-40">
     <!-- Current Song Info - Mobile -->
     <div v-if="currentSong" class="flex items-center px-2 py-1.5 border-b border-light-border dark:border-spotify-light h-12">
       <div class="w-8 h-8 bg-light-border dark:bg-spotify-light rounded mr-2 overflow-hidden flex-shrink-0">

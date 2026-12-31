@@ -18,6 +18,12 @@
     display: flex;
     flex-direction: column;
   }
+
+  @media (max-width: 639.98px) {
+    [data-song-swipe] {
+      touch-action: pan-y pinch-zoom;
+    }
+  }
   
   /* Mobile safe area adjustments */
   @supports (padding: max(0px)) {

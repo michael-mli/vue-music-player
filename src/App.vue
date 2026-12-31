@@ -1,5 +1,11 @@
 <template>
-  <div class="app flex flex-col h-full min-h-0 bg-light-bg dark:bg-spotify-black text-light-text-primary dark:text-white">
+  <div
+    class="app flex flex-col h-full min-h-0 bg-light-bg dark:bg-spotify-black text-light-text-primary dark:text-white"
+    @touchstart.passive="songSwipe.onTouchStart"
+    @touchmove.passive="songSwipe.onTouchMove"
+    @touchend="songSwipe.onTouchEnd"
+    @touchcancel.passive="songSwipe.onTouchCancel"
+  >
     <!-- Loading overlay for initial data load -->
     <div 
       v-if="!isDetachedPlayer && (songsStore.loading || songsStore.titleLoadingProgress >= 0)"
@@ -45,7 +51,7 @@
         
         <!-- Content Area with Lyrics. Positioned so the mobile lyrics overlay covers only
              this area and leaves the header and sidebar navigation usable. -->
-        <div class="relative flex-1 min-h-0 overflow-hidden flex flex-col lg:flex-row">
+        <div :data-song-swipe="!isDetachedPlayer ? '' : undefined" class="relative flex-1 min-h-0 overflow-hidden flex flex-col lg:flex-row">
           <!-- Router View -->
           <div class="flex-1 min-h-0 min-w-0 overflow-hidden">
             <RouterView />
@@ -140,6 +146,7 @@ import { useUiStore } from '@/stores/ui'
 import { useKaraokeGuideStore } from '@/stores/karaokeGuide'
 import { useKaraokeDeviceStore } from '@/stores/karaokeDevice'
 import { releaseAllMicStreams } from '@/composables/useMicDevices'
+import { useMobileSongSwipe } from '@/composables/useMobileSongSwipe'
 import { applyPwaUpdate } from '@/services/pwaUpdate'
 
 // Components
@@ -186,6 +193,12 @@ const updating = ref(false)
 const updateFailed = ref(false)
 const showMobileSidebar = ref(false)
 const deferredPrompt = ref<any>(null)
+
+const songSwipe = useMobileSongSwipe({
+  enabled: () => !!playerStore.currentSong && !isDetachedPlayer.value && !showMobileSidebar.value,
+  next: () => { if (playerStore.canPlayNext) void playerStore.nextSong() },
+  previous: () => { if (playerStore.canPlayPrevious) void playerStore.previousSong() },
+})
 
 // Player modals state
 const showPlayerAddToPlaylistModal = ref(false)
