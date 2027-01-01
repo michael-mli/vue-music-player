@@ -19,6 +19,8 @@
     "test:party:browser": "node scripts/party-browser.test.mjs",
     "test:party:ui": "node scripts/party-ui-browser.test.mjs",
     "test:party:load": "node scripts/party-load.test.mjs",
+    "tv:lyrics": "python3 scripts/tv_lyrics.py",
+    "test:tv-lyrics": "cd scripts && python3 -m unittest test_tv_lyrics",
     "test:cast": "node --test server/cast.test.js scripts/cast-queue.test.mjs scripts/chrome-cast.test.mjs",
     "test:cast:browser": "node scripts/cast-browser.test.mjs",
     "test:party:tls": "node --test scripts/party-media-tls.test.mjs",

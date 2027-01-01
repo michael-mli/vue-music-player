@@ -7,7 +7,7 @@ export function installFakeCast(window, storage) {
   const KEY = 'fake-cast-device', listeners = { session: [], player: [] }, soon = work => setTimeout(work, 5)
   const blank = { session: null, entries: [], at: -1, state: null, time: 0, since: 0, repeat: 'REPEAT_OFF', media: 0, next: 1, volume: 0.5, muted: false, loads: [] }
   const device = { ...blank, ...JSON.parse(storage.getItem(KEY) || '{}') }
-  let joined = false, handle = null, pick = 'Kitchen TV'
+  let joined = false, handle = null, pick = 'Kitchen TV', capabilities = ['video_out', 'audio_out']
   const time = () => device.time + (device.state === 'PLAYING' ? (Date.now() - device.since) / 1000 : 0)
   const mark = at => { device.time = at; device.since = Date.now() }
   const changed = () => { storage.setItem(KEY, JSON.stringify(device)); soon(() => { for (const listener of listeners.player) listener() }) }
@@ -44,7 +44,7 @@ export function installFakeCast(window, storage) {
   }
   const number = ({ media }) => ({ itemId: device.next++, media: { ...media, duration: 200 } })
   const session = {
-    getSessionId: () => device.session, getCastDevice: () => ({ friendlyName: pick }), getSessionObj: () => ({ receiver: { volume: { controlType: 'attenuation' } } }),
+    getSessionId: () => device.session, getCastDevice: () => ({ friendlyName: pick, capabilities }), getSessionObj: () => ({ receiver: { volume: { controlType: 'attenuation' } } }),
     getMediaSession: () => handle, getVolume: () => device.volume, isMute: () => device.muted,
     async setVolume(level) { device.volume = level; changed() },
     async setMute(muted) { device.muted = muted; changed() },
@@ -53,7 +53,7 @@ export function installFakeCast(window, storage) {
       soon(() => {
         Object.assign(device, { entries: queueData.items.map(number), at: queueData.startIndex, state: autoplay ? 'PLAYING' : 'PAUSED', repeat: queueData.repeatMode, media: device.media + 1 })
         mark(currentTime)
-        device.loads.push({ url: device.entries[device.at].media.contentId, currentTime, autoplay, startIndex: queueData.startIndex, count: queueData.items.length })
+        device.loads.push({ url: device.entries[device.at].media.contentId, type: device.entries[device.at].media.contentType, currentTime, autoplay, startIndex: queueData.startIndex, count: queueData.items.length })
         handle = new Media()
         changed()
       })
@@ -83,7 +83,7 @@ export function installFakeCast(window, storage) {
   window.chrome = Object.assign(window.chrome || {}, { cast: {
     AutoJoinPolicy: { ORIGIN_SCOPED: 'origin' }, Image: holder('url'),
     media: {
-      DEFAULT_MEDIA_RECEIVER_APP_ID: 'CC1AD845', StreamType: { BUFFERED: 'BUFFERED' }, MediaInfo: holder('contentId', 'contentType'), MusicTrackMediaMetadata: holder(),
+      DEFAULT_MEDIA_RECEIVER_APP_ID: 'CC1AD845', StreamType: { BUFFERED: 'BUFFERED' }, MediaInfo: holder('contentId', 'contentType'), MusicTrackMediaMetadata: holder(), GenericMediaMetadata: holder(),
       QueueItem: holder('media'), LoadRequest: holder('media'), SeekRequest: holder(), QueueInsertItemsRequest: holder('items'), QueueRemoveItemsRequest: holder('itemIds'),
       QueueData: holder('id', 'name', 'description', 'repeatMode', 'items', 'startIndex', 'startTime'),
     },
@@ -91,6 +91,8 @@ export function installFakeCast(window, storage) {
   window.fakeCast = {
     device, context,
     set pick(name) { pick = name },
+    /** A speaker has no 'video_out'. */
+    set capabilities(list) { capabilities = list },
     /** The current song plays to its end. */
     finish() { go(device.repeat === 'REPEAT_SINGLE' ? device.at : device.at + 1) },
     /** Someone else plays something on it. */

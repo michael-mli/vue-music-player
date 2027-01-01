@@ -6,6 +6,7 @@
 //
 // The server gives the device one song at a time and loads the next when that one ends, so the order,
 // repeat, karaoke and sleep timer can change at any moment without editing a queue on the device.
+import { startingPoint } from './tv-lyrics.js'
 import { connect as openConnection, DEFAULT_RECEIVER, NS, PLATFORM } from './cast-protocol.js'
 
 const SENDER = 'sender-music'
@@ -31,7 +32,9 @@ export class CastError extends Error {}
 export class CastPlayer {
   /**
    * @param device {id, name, address, port}
-   * @param describe (song, karaoke) => {url, poster, artist, title}: what the device is given for a song
+   * @param describe (song, karaoke, screen) => {url, video, poster, artist, title}: what the device is
+   *   given for a song; with a screen it may be a video, which shows the lyrics. video is then the
+   *   seconds between the places it can start from
    */
   constructor(device, { describe, log = console.log, timing = {}, connect = openConnection, now = () => performance.now() }) {
     this.device = device
@@ -215,21 +218,22 @@ export class CastPlayer {
     this.log(`${state}: ${why}`)
   }
 
-  load(song, { start = 0, autoplay = true } = {}) {
+  load(song, { start = 0, autoplay = true, screen = this.device.video } = {}) {
     const playback = this.playback
-    const { url, title, artist, poster } = this.describe(song, playback.karaoke)
+    const { url, video, title, artist, poster } = this.describe(song, playback.karaoke, screen)
+    start = startingPoint(start, video)
     Object.assign(playback, {
-      song, url, start, state: 'loading', autoplay, duration: 0, mediaSessionId: null, idleSince: null, loadedAt: this.now(),
+      song, url, video, start, state: 'loading', autoplay, duration: 0, mediaSessionId: null, idleSince: null, loadedAt: this.now(),
     })
     this.media = null
     playback.loadRequest = this.request(this.app.transportId, NS.media, {
       type: 'LOAD', autoplay, currentTime: start,
       media: {
-        contentId: url, contentUrl: url, contentType: 'audio/mpeg', streamType: 'BUFFERED',
-        metadata: { metadataType: 3, title, ...(artist ? { artist } : {}), images: [{ url: poster }] },
+        contentId: url, contentUrl: url, contentType: video ? 'video/mp4' : 'audio/mpeg', streamType: 'BUFFERED',
+        metadata: { metadataType: video ? 0 : 3, title, ...(artist ? { [video ? 'subtitle' : 'artist']: artist } : {}), images: [{ url: poster }] },
       },
     })
-    this.log(`song #${song.id}${start ? ` from ${Math.round(start)}s` : ''}`)
+    this.log(`song #${song.id}${video ? ' with lyrics' : ''}${start ? ` from ${Math.round(start)}s` : ''}`)
   }
 
   /** Move to the next song. Returns false when there is none. */
@@ -253,6 +257,11 @@ export class CastPlayer {
 
   songFailed(why) {
     const playback = this.playback
+    if (playback.video) {
+      this.log(`song #${playback.song.id}: its lyric video failed (${why}), playing the music alone`)
+      const loading = playback.state === 'loading'
+      return this.load(playback.song, { start: loading ? playback.start : this.position(), autoplay: loading ? playback.autoplay : true, screen: false })
+    }
     playback.failures++
     this.log(`song #${playback.song.id} failed: ${why}`)
     if (playback.failures >= MAX_FAILURES || !this.advance()) this.end('failed', why)
@@ -328,7 +337,7 @@ export class CastPlayer {
   async seek(time) {
     const playback = this.active()
     if (playback.state === 'loading') this.load(playback.song, { start: time, autoplay: playback.autoplay })
-    else await this.askMedia({ type: 'SEEK', currentTime: time })
+    else await this.askMedia({ type: 'SEEK', currentTime: startingPoint(time, playback.video) })
     return this.view()
   }
 
@@ -357,7 +366,7 @@ export class CastPlayer {
   setKaraoke(karaoke) {
     const playback = this.active()
     playback.karaoke = karaoke
-    if (this.describe(playback.song, karaoke).url !== playback.url) {
+    if (this.describe(playback.song, karaoke, this.device.video).url !== playback.url) {
       const loading = playback.state === 'loading'
       this.load(playback.song, {
         start: loading ? playback.start : this.position(),

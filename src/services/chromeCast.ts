@@ -27,7 +27,7 @@ interface SdkMedia {
 }
 interface SdkSession {
   getSessionId(): string
-  getCastDevice(): { friendlyName: string }
+  getCastDevice(): { friendlyName: string; capabilities?: string[] }
   getSessionObj(): { receiver?: { volume?: { controlType?: string } | null } }
   getMediaSession(): SdkMedia | null
   loadMedia(request: object): Promise<unknown>
@@ -76,7 +76,9 @@ function limited<T>(work: Promise<T>, ms: number): Promise<T> {
 }
 
 export function createChromeCast({ describe, changed, started, replyTime = 5000, loadTime = 20000, tickTime = 1000 }: {
-  describe: (song: CastSong, karaoke: boolean) => { url: string; poster: string }
+  /** For a device with a screen it may be a video, which shows the lyrics. video is then the seconds
+   * between the places it can start from. */
+  describe: (song: CastSong, karaoke: boolean, screen: boolean) => { url: string; video?: number; poster: string }
   /** Something the page shows may have changed. */
   changed: () => void
   /** Casting was started from Chrome's own menu. */
@@ -280,13 +282,21 @@ export function createChromeCast({ describe, changed, started, replyTime = 5000,
     return songs
   }
 
+  const source = (song: CastSong) => describe(song, plan!.karaoke, !!session()?.getCastDevice()?.capabilities?.includes('video_out'))
+
+  /** In a video, start just after a key frame, or the device takes seconds to get there. */
+  function startingPoint(song: CastSong, time: number) {
+    const { video: step } = source(song), at = step ? Math.floor(time / step) * step : time
+    return step && at ? at + 0.1 : at
+  }
+
   function item(song: CastSong) {
-    const api = sdk().chrome.cast, { url, poster } = describe(song, plan!.karaoke)
-    const info = new api.media.MediaInfo(url, 'audio/mpeg')
+    const api = sdk().chrome.cast, { url, video, poster } = source(song)
+    const info = new api.media.MediaInfo(url, video ? 'video/mp4' : 'audio/mpeg')
     info.streamType = api.media.StreamType.BUFFERED
-    info.metadata = new api.media.MusicTrackMediaMetadata()
+    info.metadata = video ? new api.media.GenericMediaMetadata() : new api.media.MusicTrackMediaMetadata()
     info.metadata.title = song.title
-    if (song.artist) info.metadata.artist = song.artist
+    if (song.artist) info.metadata[video ? 'subtitle' : 'artist'] = song.artist
     info.metadata.images = [new api.Image(poster)]
     const entry = new api.media.QueueItem(info)
     entry.autoplay = true
@@ -333,6 +343,7 @@ export function createChromeCast({ describe, changed, started, replyTime = 5000,
     const entries = [...past, song, ...take(wanted())].map(item)
     plan.held = entries.map(({ url, song }, index) => ({ id: index, url, song }))
     plan.at = at
+    time = startingPoint(song, time)
     loading = { song, start: time, autoplay }
     changed()
     try {
@@ -407,7 +418,7 @@ export function createChromeCast({ describe, changed, started, replyTime = 5000,
       }
       case 'seek': {
         const request = new (sdk().chrome.cast.media.SeekRequest)()
-        request.currentTime = body.time
+        request.currentTime = startingPoint(song, body.time as number)
         await call((done, fail) => playing.seek(request, done, fail))
         break
       }
@@ -425,7 +436,7 @@ export function createChromeCast({ describe, changed, started, replyTime = 5000,
         break
       case 'karaoke': {
         plan.karaoke = !!body.karaoke
-        if (describe(song, plan.karaoke).url !== plan.held[at].url) await again()
+        if (source(song).url !== plan.held[at].url) await again()
         else { plan.rest = future(); await requeue() }
         break
       }

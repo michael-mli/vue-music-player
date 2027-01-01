@@ -20,6 +20,7 @@ import { createKtvMetrics, registerKtvHealthRoute } from './ktv-observability.js
 import { createDigIngestionWorker } from './dig-ingestion.js'
 import { registerKaraokeGuideRoutes } from './karaoke-guide-routes.js'
 import { registerCastRoutes } from './cast-routes.js'
+import { createTvLyrics } from './tv-lyrics.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 // override:true so a restart always reflects the current .env.server (pm2 may carry a
@@ -252,6 +253,7 @@ registerCastRoutes(app, {
   mediaBaseUrl: process.env.CAST_MEDIA_BASE_URL || 'https://music.micstec.com',
   isKaraokeSong,
   isImportedSong: (songId) => digLibrary.asset(`link.${songId}.mp3`) !== null,
+  lyricVideo: createTvLyrics(WEB_ROOT),
 })
 
 async function gpuStatus() {

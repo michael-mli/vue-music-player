@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Onboard new song(s): poster + synced lyrics + karaoke instrumental, then publish and
-# sync mc3. All three underlying steps are idempotent (skip what's already done).
+# Onboard new song(s): poster + synced lyrics + karaoke instrumental, then publish, sync mc3
+# and make the lyric videos for TVs. All underlying steps are idempotent (skip what's already done).
 #
 # Usage:
 #   ingest.sh <id> [<id> ...]     # onboard specific song ids
@@ -74,6 +74,12 @@ bash "$REPO/scripts/karaoke/build-manifest.sh" "$KDIR"
 rsync -a "$KDIR/" "$MC3:/var/www/html/others/music/karaoke/"
 ssh -o ConnectTimeout=8 "$MC3" 'mkdir -p /var/www/html/others/music/synced'
 rsync -a "$SYNCDIR/" "$MC3:/var/www/html/others/music/synced/"
+
+# ---- 5. lyric videos for TVs ------------------------------------------------------------
+# Cast devices fetch them from this site whichever page casts, so mc3 needs no copy. Songs
+# are complete without one: a TV then gets the music alone.
+echo "== lyric videos =="
+"$PY" "$REPO/scripts/tv_lyrics.py" $IDS || echo "WARNING: lyric video failed; run scripts/tv_lyrics.py $IDS later" >&2
 
 echo "== done =="
 for id in $IDS; do

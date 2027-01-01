@@ -28,14 +28,17 @@ function createLocks() {
 }
 
 /** A page in Chrome. Pages given the same storage and locks are tabs of one browser. */
-async function openPage(t, { storage = createStorage(), locks = createLocks(), userAgent = 'Chrome/145.0', ...options } = {}) {
+async function openPage(t, { storage = createStorage(), locks = createLocks(), userAgent = 'Chrome/145.0', videos = [], ...options } = {}) {
   const window = {}, calls = { changed: 0, started: 0 }, scripts = []
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent, locks } })
   globalThis.localStorage = storage
   globalThis.window = window
   globalThis.document = { createElement: () => ({}), head: { append(script) { scripts.push(script.src); installFakeCast(window, storage) } } }
   const cast = createChromeCast({
-    describe: ({ id }, karaoke) => ({ url: `https://music.test/link.${id}${karaoke && id !== 999 ? '.instrumental' : ''}.mp3`, poster: `https://music.test/${id}.jpg` }),
+    describe: ({ id }, karaoke, screen) => {
+      const video = screen && videos.includes(id) ? 4 : undefined
+      return { url: `https://music.test/link.${id}${karaoke && id !== 999 ? '.instrumental' : ''}.${video ? 'mp4' : 'mp3'}`, video, poster: `https://music.test/${id}.jpg` }
+    },
     changed: () => { calls.changed++ }, started: () => { calls.started++ }, tickTime: 20, replyTime: 120, ...options,
   })
   t.after(() => cast.release())
@@ -58,9 +61,35 @@ test('only Chrome loads the SDK', async t => {
 test('the device takes over where the page was, with a queue to play on by itself', async t => {
   const page = await openPage(t)
   await page.play({ upcoming: [song(90, { once: true }), ...songs(2, 60)] })
-  assert.deepEqual(page.tv.device.loads, [{ url: 'https://music.test/link.1.mp3', currentTime: 42, autoplay: true, startIndex: 0, count: 31 }])
+  assert.deepEqual(page.tv.device.loads, [{ url: 'https://music.test/link.1.mp3', type: 'audio/mpeg', currentTime: 42, autoplay: true, startIndex: 0, count: 31 }])
   const view = await page.view()
   assert.deepEqual([view.song.id, view.state, view.paused, Math.floor(view.time), view.duration, view.hasNext, view.hasPrevious, view.requested], [1, 'playing', false, 42, 200, true, false, [90]])
+})
+
+test('a device with a screen gets the songs with a lyric video as video, a speaker only music', async t => {
+  const page = await openPage(t, { videos: [1, 3] })
+  await page.play({ song: song(1, { artist: 'Singer' }) })
+  const sent = () => page.tv.device.entries.slice(0, 3).map(({ media }) => [media.contentId, media.contentType, media.metadata.title, media.metadata.subtitle ?? null, media.metadata.artist ?? null])
+  assert.deepEqual(sent(), [
+    ['https://music.test/link.1.mp4', 'video/mp4', 'Song 1', 'Singer', null],
+    ['https://music.test/link.2.mp3', 'audio/mpeg', 'Song 2', null, null],
+    ['https://music.test/link.3.mp4', 'video/mp4', 'Song 3', null, null],
+  ])
+  assert.equal(page.tv.device.loads[0].currentTime, 40.1) // asked for 42: just after a key frame, as the device would take long to start elsewhere
+  await page.send('seek', { time: 99 })
+  assert.equal(Math.round((await page.view()).time), 96)
+  page.tv.finish(); await sleep(60)
+  assert.equal((await page.view()).song.id, 2)
+  page.tv.finish(); await sleep(60)
+  await page.send('karaoke', { karaoke: true })
+  assert.equal(page.tv.device.loads.at(-1).url, 'https://music.test/link.3.instrumental.mp4')
+  await page.send('stop')
+
+  const speaker = await openPage(t, { videos: [1, 3] })
+  await speaker.cast.load()
+  speaker.tv.capabilities = ['audio_out']
+  await speaker.play()
+  assert.ok(speaker.tv.device.entries.every(({ media }) => media.contentType === 'audio/mpeg' && media.contentId.endsWith('.mp3')))
 })
 
 test('the page follows the device to the next song and keeps its queue filled', async t => {

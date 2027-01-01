@@ -7,6 +7,7 @@ import config, { getInstrumentalUrl, getMusicUrl, getPosterUrl } from '@/config'
 import { castService } from '@/services/castService'
 import { createChromeCast } from '@/services/chromeCast'
 import { karaokeService } from '@/services/karaokeService'
+import { createTvLyrics } from '@/services/tvLyrics'
 import { useAuthStore } from '@/stores/auth'
 import { usePlayerStore } from '@/stores/player'
 import { useSongsStore } from '@/stores/songs'
@@ -38,11 +39,16 @@ export const useCastStore = defineStore('cast', () => {
   let polling = false
 
   const mediaUrl = (path: string) => new URL(path, config.castMediaBaseUrl || window.location.origin).href
+  const tvLyrics = createTvLyrics(mediaUrl)
   const chromeCast = createChromeCast({
-    describe: ({ id }, karaoke) => ({
-      url: mediaUrl(karaoke && karaokeService.isAvailable(id) ? getInstrumentalUrl(id) : getMusicUrl(`link.${id}.mp3`)),
-      poster: mediaUrl(getPosterUrl(id)),
-    }),
+    describe: ({ id }, karaoke, screen) => {
+      const instrumental = karaoke && karaokeService.isAvailable(id)
+      const video = screen ? tvLyrics.video(id, instrumental) : null
+      return {
+        url: video?.url || mediaUrl(instrumental ? getInstrumentalUrl(id) : getMusicUrl(`link.${id}.mp3`)),
+        video: video?.step, poster: mediaUrl(getPosterUrl(id)),
+      }
+    },
     changed: () => { if (device.value?.id === CHROME.id) void poll() },
     started: () => { void castTo(CHROME) },
   })
@@ -190,7 +196,11 @@ export const useCastStore = defineStore('cast', () => {
     const before = device.value
     connecting.value = target.id
     try {
-      if (target.id === CHROME.id) target = { ...target, ...await chromeCast.connect() }
+      if (target.id === CHROME.id) {
+        const videos = tvLyrics.load()
+        target = { ...target, ...await chromeCast.connect() }
+        await videos
+      }
       if (target.playing && isLive(target.playing)) {
         if (before) await serviceOf(before).send(before.id, 'stop').catch(() => {})
         return join(target, target.playing)
@@ -240,7 +250,7 @@ export const useCastStore = defineStore('cast', () => {
     const id = localStorage.getItem(DEVICE_KEY)
     if (!id || device.value) return false
     if (id === CHROME.id) {
-      const found = await chromeCast.resume()
+      const [found] = await Promise.all([chromeCast.resume(), tvLyrics.load()])
       if (found?.playing) join({ id, name: found.name }, found.playing)
       else localStorage.removeItem(DEVICE_KEY)
       return !!found?.playing

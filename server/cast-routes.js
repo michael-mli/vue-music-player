@@ -68,14 +68,15 @@ export function createCastDevices({ networks, describe, search = searchDevices, 
   }
 }
 
-export function registerCastRoutes(app, { authMiddleware, requireAdmin, networks, mediaBaseUrl, isKaraokeSong, isImportedSong, ...options }) {
+export function registerCastRoutes(app, { authMiddleware, requireAdmin, networks, mediaBaseUrl, isKaraokeSong, isImportedSong, lyricVideo = () => null, ...options }) {
   const base = mediaBaseUrl.replace(/\/+$/, '')
   // The device gets only links built here, from a song id.
-  const describe = ({ id, title, artist }, karaoke) => {
-    const imported = isImportedSong(id)
+  const describe = ({ id, title, artist }, karaoke, screen) => {
+    const imported = isImportedSong(id), instrumental = karaoke && isKaraokeSong(id)
+    const video = screen ? lyricVideo(id, instrumental) : null
     return {
-      title, artist,
-      url: karaoke && isKaraokeSong(id) ? `${base}/karaoke/link.${id}.instrumental.mp3`
+      title, artist, video: video?.step,
+      url: video ? base + video.path : instrumental ? `${base}/karaoke/link.${id}.instrumental.mp3`
         : imported ? `${base}/api/dig/files/link.${id}.mp3` : `${base}/data/link.${id}.mp3`,
       poster: imported ? `${base}/api/dig/poster/${id}` : `${base}/data/poster/link.${id}.jpg`,
     }

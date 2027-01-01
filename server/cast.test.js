@@ -11,17 +11,18 @@ import { connect, createFrameReader, decode, encode, NS, PLATFORM } from './cast
 import { hostAddresses, parseAnswer, searchDevices } from './cast-discovery.js'
 import { CastPlayer } from './cast-player.js'
 import { registerCastRoutes } from './cast-routes.js'
+import { createTvLyrics, startingPoint } from './tv-lyrics.js'
 import { FakeDevice } from './cast-fake-device.js'
 
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
 const song = (id, extra = {}) => ({ id, title: `Song ${id}`, artist: '', ...extra })
 const songs = (...ids) => ids.map(id => song(id))
 
-function setup(t) {
+function setup(t, { screen = false } = {}) {
   const fake = new FakeDevice(), clock = { value: 10_000_000 } // a server that has been up for hours
-  const player = new CastPlayer({ id: 'tv', name: 'TV', address: '127.0.0.1', port: 1 }, {
+  const player = new CastPlayer({ id: 'tv', name: 'TV', address: '127.0.0.1', port: 1, video: screen }, {
     connect: fake.connect, now: () => clock.value, log: () => {}, timing: { tick: 2 ** 30 },
-    describe: ({ id, title }, karaoke) => ({ url: `http://m/link.${id}${karaoke && id % 2 ? '.instrumental' : ''}.mp3`, poster: `http://m/${id}.jpg`, title, artist: '' }),
+    describe: ({ id, title, artist }, karaoke, video) => ({ url: `http://m/link.${id}${karaoke && id % 2 ? '.instrumental' : ''}.${video ? 'mp4' : 'mp3'}`, video: video ? 4 : undefined, poster: `http://m/${id}.jpg`, title, artist }),
   })
   t.after(() => player.close())
   /** Let seconds pass, with the player's own clock work each second. */
@@ -176,6 +177,47 @@ test('karaoke swaps the recording in place, and leaves songs without one alone',
   assert.match(fake.loads.at(-1).media.contentId, /link\.3\.instrumental/)
 })
 
+test('a screen gets the lyric video, and the music alone when that fails', async t => {
+  const { fake, player, play, pass } = setup(t, { screen: true })
+  await play(song(1, { artist: 'Singer' }), songs(2, 3))
+  const { contentId, contentType, metadata } = fake.loads[0].media
+  assert.deepEqual([contentId, contentType, metadata.metadataType, metadata.title, metadata.subtitle], ['http://m/link.1.mp4', 'video/mp4', 0, 'Song 1', 'Singer'])
+  await pass(23)
+  player.setKaraoke(true); await settle() // just after a key frame, as the device would take long to start elsewhere
+  assert.deepEqual([fake.loads.at(-1).media.contentId, fake.loads.at(-1).currentTime], ['http://m/link.1.instrumental.mp4', 20.1])
+  await player.seek(50); await settle()
+  assert.equal(fake.seen.findLast(message => message.type === 'SEEK').currentTime, 48.1)
+  assert.deepEqual([startingPoint(3, 4), startingPoint(0, 4), startingPoint(8, 4), startingPoint(7.5)], [0, 0, 8.1, 7.5])
+  fake.refuse.add('http://m/link.2.mp4') // cannot be loaded
+  fake.finish(); await settle()
+  assert.deepEqual(fake.loads.slice(-2).map(load => load.media.contentId), ['http://m/link.2.mp4', 'http://m/link.2.mp3'])
+  assert.equal(fake.loads.at(-1).media.contentType, 'audio/mpeg')
+  assert.deepEqual([player.view().song.id, player.view().state], [2, 'playing'])
+  fake.finish(); await settle()
+  assert.equal(fake.loads.at(-1).media.contentId, 'http://m/link.3.instrumental.mp4')
+  await pass(30)
+  fake.update({ playerState: 'IDLE', idleReason: 'ERROR' }); await settle() // breaks off half way
+  assert.deepEqual([fake.loads.at(-1).media.contentId, fake.loads.at(-1).currentTime], ['http://m/link.3.instrumental.mp3', 30])
+  fake.refuse.add('http://m/link.4.mp4'); fake.refuse.add('http://m/link.4.mp3')
+  await play(song(4), [])
+  assert.equal(player.view().state, 'failed')
+})
+
+test('the list of lyric videos is read again when it changes, and is not needed', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tv-lyrics-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const find = createTvLyrics(root), video = (id, karaoke) => find(id, karaoke)?.path ?? null, file = path.join(root, 'tv-lyrics/manifest.json')
+  assert.equal(video(1, false), null)
+  fs.mkdirSync(path.dirname(file))
+  fs.writeFileSync(file, JSON.stringify({ step: 4, songs: { 1: 'aa', 2: 'bb' }, karaoke: { 1: 'cc' } }))
+  assert.deepEqual([video(1, false), video(1, true), video(2, true), video(3, false)], ['/tv-lyrics/link.1.mp4?v=aa', '/tv-lyrics/link.1.karaoke.mp4?v=cc', null, null])
+  assert.equal(find(1, false).step, 4)
+  fs.writeFileSync(file, JSON.stringify({ songs: { 1: 'new' }, karaoke: {} })); fs.utimesSync(file, 1, 1)
+  assert.deepEqual([video(1, false), video(2, false)], ['/tv-lyrics/link.1.mp4?v=new', null])
+  fs.writeFileSync(file, 'broken'); fs.utimesSync(file, 2, 2)
+  assert.equal(video(1, false), null)
+})
+
 test('the sleep timer counts only while music plays, then stops the device', async t => {
   const { fake, player, play, pass } = setup(t)
   await play(song(1), songs(2), { sleep: 10 })
@@ -292,6 +334,7 @@ test('the API is for admins, checks its input and builds the links itself', asyn
     authMiddleware: (req, res, next) => (req.headers.authorization ? next() : res.status(401).json({})),
     requireAdmin: (req, res, next) => (req.headers.authorization === 'admin' ? next() : res.status(403).json({})),
     networks: '', mediaBaseUrl: 'https://music.example/', isKaraokeSong: id => id === 5, isImportedSong: id => id === 7,
+    lyricVideo: (id, karaoke) => (id === 8 ? { path: `/tv-lyrics/link.8${karaoke ? '.karaoke' : ''}.mp4?v=1`, step: 4 } : null),
     search: async () => [{ id: 'tv', name: 'TV', model: 'Chromecast', video: true, address: '192.168.0.9', port: 8009 }],
     createPlayer: (device, options) => new CastPlayer(device, { ...options, connect: fake.connect, log: () => {} }),
   })
@@ -326,7 +369,7 @@ test('the API is for admins, checks its input and builds the links itself', asyn
   assert.deepEqual(fake.loads.map(load => load.media.contentId), [
     'https://music.example/karaoke/link.5.instrumental.mp3',
     'https://music.example/api/dig/files/link.7.mp3',
-    'https://music.example/data/link.8.mp3',
+    'https://music.example/tv-lyrics/link.8.mp4?v=1', // no instrumental: the original, with its lyrics
   ])
   assert.equal(fake.loads[1].media.metadata.images[0].url, 'https://music.example/api/dig/poster/7')
   const view = (await call('/tv')).body.data

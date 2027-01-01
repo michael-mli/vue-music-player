@@ -112,6 +112,10 @@ try {
     if (message.id) {
       const task = pending.get(message.id); pending.delete(message.id)
       message.error ? task?.reject(new Error(message.error.message)) : task?.resolve(message.result)
+    } else if (message.method === 'Fetch.requestPaused' && message.params.request.url.includes('/tv-lyrics/')) {
+      void cdp('Fetch.fulfillRequest', { requestId: message.params.requestId, responseCode: 200,
+        responseHeaders: [{ name: 'Content-Type', value: 'application/json' }, { name: 'Access-Control-Allow-Origin', value: '*' }],
+        body: Buffer.from(JSON.stringify({ step: 4, songs: Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i + 1, 'test'])), karaoke: {} })).toString('base64') }, message.sessionId)
     } else if (message.method === 'Fetch.requestPaused') {
       void cdp('Fetch.fulfillRequest', { requestId: message.params.requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'text/javascript' }],
         body: Buffer.from(`(${installFakeCast})(window, localStorage)`).toString('base64') }, message.sessionId)
@@ -123,7 +127,7 @@ try {
     const { sessionId } = await cdp('Target.attachToTarget', { targetId, flatten: true })
     await cdp('Page.enable', {}, sessionId); await cdp('Runtime.enable', {}, sessionId)
     await cdp('Network.enable', {}, sessionId); await cdp('Network.setBlockedURLs', { urls: ['*://lrclib.net/*', ...(chromeCast ? [] : ['*://www.gstatic.com/*'])] }, sessionId)
-    if (chromeCast) await cdp('Fetch.enable', { patterns: [{ urlPattern: '*://www.gstatic.com/cv/js/sender/*' }] }, sessionId)
+    if (chromeCast) await cdp('Fetch.enable', { patterns: [{ urlPattern: '*://www.gstatic.com/cv/js/sender/*' }, { urlPattern: '*://music.micstec.com/tv-lyrics/*' }] }, sessionId)
     await cdp('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId)
     await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile }, sessionId)
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('language', '${language}'); localStorage.setItem('auth_token', '${token}')` }, sessionId)
@@ -295,7 +299,8 @@ try {
   await openMenu(near)
   await poll(() => evaluate(near, `${castStore}.view?.state === 'playing'`), 'Chrome cast start')
   const taken = await tvHere('device.loads[0]')
-  check(taken.url === `https://music.micstec.com/data/link.${nearSong}.mp3` && taken.currentTime >= 50 && taken.currentTime < 55, 'the picked device takes over the song where the page was')
+  check(taken.url === `https://music.micstec.com/tv-lyrics/link.${nearSong}.mp4?v=test` && taken.type === 'video/mp4', 'a device with a screen gets the song with its lyrics')
+  check(taken.currentTime >= 48 && taken.currentTime < 55, 'the picked device takes over the song where the page was')
   check(await localPaused(near) && await evaluate(near, `document.body.innerText.includes('Playing on Kitchen TV')`), 'the page falls silent and names the device')
   await evaluate(near, `${player}.togglePlay()`)
   await poll(() => tvHere(`device.state === 'PAUSED'`), 'pause')
