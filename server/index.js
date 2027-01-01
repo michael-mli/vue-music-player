@@ -333,12 +333,13 @@ app.get(['/music', '/music/'], (req, res) => {
     const title = songMeta(id).title || `Song ${id}`
     const label = note ? `${title} — ${note}` : title
     const url = `https://${host}/music/?song=${id}${note ? `&note=${encodeURIComponent(note)}` : ''}`
+    const cover = digLibrary.asset(`poster/link.${id}.jpg`) ? `/api/dig/poster/${id}` : `/data/poster/link.${id}.jpg${coverQuery(id)}`
     const tags = [
       `<meta property="og:title" content="${escapeHtml(label)}">`,
       `<meta property="og:description" content="${escapeHtml(note || "Listen on Mic's Music Player")}">`,
       `<meta property="og:type" content="music.song">`,
       `<meta property="og:url" content="${escapeHtml(url)}">`,
-      `<meta property="og:image" content="https://${escapeHtml(host)}/poster/link.${id}.jpg${coverQuery(id)}">`,
+      `<meta property="og:image" content="https://${escapeHtml(host)}${cover}">`,
       `<meta name="twitter:card" content="summary">`,
     ].join('\n    ')
     html = html.replace(
