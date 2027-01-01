@@ -216,6 +216,20 @@ try {
   check(await localPaused(desk) && tv.loads.length === loads && await evaluate(desk, `!${player}.shuffle`), 'a reloaded page picks up the cast without disturbing it')
 
   const phone = await openTab('admin', { width: 375, height: 760, mobile: true, language: 'zh' })
+  for (const width of [320, 375, 430, 639]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height: 760, deviceScaleFactor: 1, mobile: true }, phone)
+    const bar = await evaluate(phone, `(() => {
+      const bar = document.querySelector('[data-phone-bar]') || document.querySelector('.song-range-container').closest('[data-song-swipe]')
+      const edge = bar.getBoundingClientRect(), boxes = [...bar.querySelectorAll('button')].map(button => button.getBoundingClientRect())
+      const play = [...bar.querySelectorAll('button')].find(button => button.classList.contains('bg-white')).getBoundingClientRect()
+      const overlaps = boxes.some((a, i) => boxes.slice(i + 1).some(b => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1))
+      return { round: play.width === play.height, smallest: Math.min(...boxes.map(({ width, height }) => Math.min(width, height))), overlaps, height: edge.height,
+        inside: boxes.every(a => a.left >= edge.left && a.right <= edge.right && a.top >= edge.top && a.bottom <= edge.bottom) }
+    })()`)
+    // What floats above the bar (cast menu, recorder) stands 160px from the bottom.
+    check(bar.round && bar.smallest >= 32 && !bar.overlaps && bar.inside && bar.height <= 160, `the phone bar fits a ${width}px screen, with buttons a thumb can hit (${JSON.stringify(bar)})`)
+  }
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 375, height: 760, deviceScaleFactor: 1, mobile: true }, phone)
   await openMenu(phone)
   await poll(() => evaluate(phone, `!!${pick('Test TV')}`), 'phone device list')
   await shoot(phone, 'phone-menu')

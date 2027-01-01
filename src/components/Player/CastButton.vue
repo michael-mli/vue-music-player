@@ -5,8 +5,7 @@
       type="button"
       data-action="cast"
       :class="[
-        'rounded-full transition-colors duration-200',
-        compact ? 'p-1' : 'p-2',
+        'p-2 rounded-full transition-colors duration-200',
         cast.device ? 'text-spotify-green' : 'text-gray-400 hover:text-white',
         cast.connecting ? 'animate-pulse' : ''
       ]"
@@ -15,7 +14,7 @@
       :aria-expanded="open"
       @click="toggle"
     >
-      <svg :class="compact ? 'w-4 h-4' : 'w-5 h-5'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M3 8V6.5A1.5 1.5 0 0 1 4.5 5h15A1.5 1.5 0 0 1 21 6.5v11a1.5 1.5 0 0 1-1.5 1.5H14" />
         <path d="M3 12a7 7 0 0 1 7 7M3 15.5A3.5 3.5 0 0 1 6.5 19M3 19h.01" />
       </svg>
@@ -92,7 +91,7 @@ const open = ref(false)
 // On a phone the panel spans the screen above the player bar; a menu hung on the button would not fit.
 const panel = computed(() => [
   'z-50 rounded-lg border border-light-border dark:border-spotify-light bg-light-card dark:bg-spotify-dark shadow-lg',
-  props.compact ? 'fixed inset-x-3 bottom-36 max-h-[60vh] overflow-y-auto' : 'absolute bottom-full left-0 mb-2 w-64',
+  props.compact ? 'fixed inset-x-3 bottom-40 max-h-[60vh] overflow-y-auto' : 'absolute bottom-full left-0 mb-2 w-64',
 ])
 const item = 'flex w-full items-center gap-3 px-4 py-2 text-left text-sm text-light-text-primary dark:text-white hover:bg-light-surface dark:hover:bg-spotify-light disabled:opacity-50'
 const label = computed(() => cast.device ? t('cast.playingOn', { device: cast.device.name }) : t('cast.title'))

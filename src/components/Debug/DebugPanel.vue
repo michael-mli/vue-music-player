@@ -4,7 +4,7 @@
     <!-- Floating toggle button — sits above the mobile player bar -->
     <button
       @click="isOpen = !isOpen"
-      class="fixed z-[200] bottom-36 right-2 w-9 h-9 rounded-full bg-red-700 text-white flex items-center justify-center shadow-xl text-base sm:bottom-28"
+      class="fixed z-[200] bottom-40 right-2 w-9 h-9 rounded-full bg-red-700 text-white flex items-center justify-center shadow-xl text-base sm:bottom-28"
       title="Toggle Debug Panel"
     >🐛</button>
 

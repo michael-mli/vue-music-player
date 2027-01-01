@@ -4,7 +4,7 @@
   <div
     v-if="visible"
     class="floating-recorder fixed right-4 z-40 flex flex-col items-end gap-2"
-    :class="embedded ? 'bottom-[72px]' : 'bottom-36 sm:bottom-28'"
+    :class="embedded ? 'bottom-[72px]' : 'bottom-40 sm:bottom-28'"
   >
     <!-- Finished recording: playback + download popover -->
     <div
