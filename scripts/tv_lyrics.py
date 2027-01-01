@@ -48,6 +48,7 @@ LYRICS_X, LYRICS_Y, LYRICS_W = 1330, 510, 1060
 SIZES, SMALL, GAP = (74, 64, 54, 46), .68, 40  # of the line being sung; the others; between lines
 GREEN, WHITE = '&H60D71E&', '&HFFFFFF&'
 STEP = 4  # seconds between the places a video can start from; the senders start there
+LONGEST = 30 * 60  # seconds: longer ones are collections of songs, which one song's lyrics can't follow
 MOVE = .26  # seconds to move on to the next line
 PAUSE = 1.5  # a gap in the singing longer than this leaves no line lit
 OVER = {1: 0x50, 2: 0x90, 3: 0xB8}  # how see-through a line is, by its distance from the current one
@@ -352,6 +353,8 @@ def find_songs(ids=None):
         if not lrc or not audio['songs'].is_file() or not re.search(rb'\[\d{1,2}:\d{2}', lrc.read_bytes()):
             continue
         known = metadata.get(str(song_id)) or library.imported.get(song_id) or {}
+        if (known.get('duration') or 0) > LONGEST:
+            continue
         song = {'id': song_id, 'lrc': lrc, 'audio': audio, 'poster': library.poster(song_id),
                 'title': known.get('title') or f'Song {song_id}', 'artist': known.get('artist') or ''}
         song['signatures'] = {kind: signature(DESIGN, lrc.read_bytes(), song['title'], song['artist'], song['poster'], path)

@@ -1,3 +1,5 @@
+import { shallowReactive } from 'vue'
+
 /**
  * Application configuration
  * Centralized configuration management for different environments
@@ -174,6 +176,12 @@ export function getLyricsUrl(filename: string): string {
 /** Bundled fallback poster, used when a song has no downloaded cover art. */
 export const DEFAULT_POSTER_URL = '/poster-default.svg'
 
+// Covers replaced since browsers first kept them (for a year): song id -> version.
+const coverVersions = shallowReactive(new Map<number, number>())
+export function registerCoverVersions(versions: Iterable<[number, number]>) {
+  for (const [id, version] of versions) coverVersions.set(id, version)
+}
+
 /**
  * Get the cover poster URL for a song id. Posters are downloaded into the music
  * store as poster/link.{id}.jpg; missing ones 404 and the <img> @error handler
@@ -183,7 +191,8 @@ export function getPosterUrl(songId: number): string {
   if (importedSongIds.has(songId)) return getApiUrl(`/dig/poster/${songId}`)
   const baseUrl = config.posterBaseUrl
   const separator = baseUrl && !baseUrl.endsWith('/') ? '/' : ''
-  return `${baseUrl}${separator}link.${songId}.jpg`
+  const version = coverVersions.get(songId)
+  return `${baseUrl}${separator}link.${songId}.jpg${version ? `?v=${version}` : ''}`
 }
 
 /**

@@ -144,6 +144,11 @@ class VideoTests(unittest.TestCase):
         self.assertEqual(set(self.manifest()['songs']), {'1'})
         self.assertFalse((self.web / 'tv-lyrics/link.2.mp4').exists())
 
+    def test_a_long_collection_of_songs_gets_no_video(self):
+        for duration, ids in ((tv_lyrics.LONGEST + 1, [2]), (tv_lyrics.LONGEST, [2, 1])):
+            (self.web / 'metadata.json').write_text(json.dumps({'songs': {'1': {'title': '精选', 'duration': duration}}}), encoding='utf8')
+            self.assertEqual([song['id'] for song in tv_lyrics.find_songs()], ids)
+
     def test_a_song_that_fails_is_not_listed_and_the_others_go_on(self):
         (self.web / 'data/link.2.mp3').write_bytes(b'not music')
         self.assertEqual(self.run_main(), 1)

@@ -22,9 +22,9 @@ const props = withDefaults(defineProps<{
 
 const src = ref(getPosterUrl(props.songId))
 
-// When the bound song changes, reset to its poster (the element is reused across songs)
-watch(() => props.songId, (id) => {
-  src.value = getPosterUrl(id)
+// When the bound song or its cover changes, reset to its poster (the element is reused across songs)
+watch(() => getPosterUrl(props.songId), (url) => {
+  src.value = url
 })
 
 function onError() {

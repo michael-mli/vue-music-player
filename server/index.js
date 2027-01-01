@@ -254,6 +254,7 @@ registerCastRoutes(app, {
   isKaraokeSong,
   isImportedSong: (songId) => digLibrary.asset(`link.${songId}.mp3`) !== null,
   lyricVideo: createTvLyrics(WEB_ROOT),
+  coverQuery,
 })
 
 async function gpuStatus() {
@@ -300,17 +301,22 @@ const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
 let songMetaCache = { mtime: 0, songs: {} }
-function songTitle(id) {
+function songMeta(id) {
   try {
     const p = path.join(WEB_ROOT, 'metadata.json')
     const mtime = fs.statSync(p).mtimeMs
     if (mtime !== songMetaCache.mtime) {
       songMetaCache = { mtime, songs: JSON.parse(fs.readFileSync(p, 'utf8')).songs || {} }
     }
-    return songMetaCache.songs[String(id)]?.title || null
+    return songMetaCache.songs[String(id)] || {}
   } catch {
-    return null
+    return {}
   }
+}
+// A replaced cover has a version, as browsers and Cloudflare keep a cover for a year.
+function coverQuery(id) {
+  const version = Number(songMeta(id).coverVersion)
+  return version ? `?v=${version}` : ''
 }
 
 app.get(['/music', '/music/'], (req, res) => {
@@ -324,7 +330,7 @@ app.get(['/music', '/music/'], (req, res) => {
   if (Number.isInteger(id) && id > 0 && id < 100000) {
     const note = typeof req.query.note === 'string' ? req.query.note.slice(0, 200).trim() : ''
     const host = req.headers.host || 'music.micstec.com'
-    const title = songTitle(id) || `Song ${id}`
+    const title = songMeta(id).title || `Song ${id}`
     const label = note ? `${title} — ${note}` : title
     const url = `https://${host}/music/?song=${id}${note ? `&note=${encodeURIComponent(note)}` : ''}`
     const tags = [
@@ -332,7 +338,7 @@ app.get(['/music', '/music/'], (req, res) => {
       `<meta property="og:description" content="${escapeHtml(note || "Listen on Mic's Music Player")}">`,
       `<meta property="og:type" content="music.song">`,
       `<meta property="og:url" content="${escapeHtml(url)}">`,
-      `<meta property="og:image" content="https://${escapeHtml(host)}/poster/link.${id}.jpg">`,
+      `<meta property="og:image" content="https://${escapeHtml(host)}/poster/link.${id}.jpg${coverQuery(id)}">`,
       `<meta name="twitter:card" content="summary">`,
     ].join('\n    ')
     html = html.replace(

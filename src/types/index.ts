@@ -25,6 +25,8 @@ export interface SongMeta {
   genre?: string
   language?: string
   duration?: number
+  /** Raised when the song's cover is replaced: browsers keep a cover for a year. */
+  coverVersion?: number
 }
 
 /** Which metadata field the quick search filters on. */

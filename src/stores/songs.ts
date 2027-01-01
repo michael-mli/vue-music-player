@@ -5,7 +5,7 @@ import { songService } from '@/services/songService'
 import { metadataService } from '@/services/metadataService'
 import { categoryService } from '@/services/categoryService'
 import { digService } from '@/services/digService'
-import config, { registerImportedSongIds } from '@/config'
+import config, { registerCoverVersions, registerImportedSongIds } from '@/config'
 import { stripHtmlTags } from '@/utils/htmlSanitizer'
 import { normalizeForSearch } from '@/utils/chineseSearch'
 
@@ -223,6 +223,7 @@ export const useSongsStore = defineStore('songs', () => {
   async function withMetadata(catalog: Song[], refresh: boolean): Promise<Song[]> {
     const meta = await metadataService.load(refresh)
     if (meta.size === 0) return catalog
+    registerCoverVersions([...meta].flatMap(([id, { coverVersion }]) => coverVersion ? [[id, coverVersion] as [number, number]] : []))
 
     // Server-built titles → title cache, so fetchUncachedTitles has (almost) nothing
     // left to derive from lyrics files and first launch skips the slow title build.

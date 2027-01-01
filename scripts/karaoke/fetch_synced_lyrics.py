@@ -2,15 +2,15 @@
 """
 Batch-fetch time-synced lyrics from LRCLIB and cache them on the server, so the browser
 never hits the LRCLIB API at runtime. For each song with a usable title, query LRCLIB by
-title (+ closest duration), and if a synced (LRC) match exists, write it to
-<out-dir>/link.{id}.lrc. Missing files simply mean "no synced lyrics" — the app falls back
+title (+ closest duration), and if a synced (LRC) match exists whose words are those of the
+song's plain lyrics (other songs have the same title) and whose length is near, write it to <out-dir>/link.{id}.lrc. Missing files simply mean "no synced lyrics" — the app falls back
 to the plain .l lyrics. Idempotent (skips existing unless --force). See KARAOKE.md.
 
 Usage:
   fetch_synced_lyrics.py --lyrics-dir /mnt/yteatalk/music/lyrics \
       --out-dir /var/www/html/others/music/synced [--scan karaoke_scan.csv] [--ids 1,2,3 | --all]
 """
-import argparse, os, re, sys, time, json, urllib.parse, urllib.request
+import argparse, os, re, subprocess, sys, time, json, urllib.parse, urllib.request
 from pathlib import Path
 import shutil
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -19,6 +19,8 @@ from music_library import library
 LRCLIB = "https://lrclib.net"
 UA = "Mozilla/5.0 (karaoke-lyrics-cache)"
 TS_RE = re.compile(r"\[\d{1,2}:\d{2}")
+# Right words are in time in 9 of 10 songs up to here, and in 6 of 10 beyond. As in src/utils/lyricsMatch.ts.
+LONGEST_GAP = 10  # seconds between the lengths of the two recordings
 
 
 def read_title(lyrics_dir, sid):
@@ -49,6 +51,15 @@ def load_durations(scan):
     return d
 
 
+def audio_length(sid):
+    """Seconds, or None when the file can't be read."""
+    try:
+        return float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                     str(library.audio(sid))], capture_output=True, text=True, timeout=60).stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
 def lrclib_search(title, retries=2):
     url = f"{LRCLIB}/api/search?q={urllib.parse.quote(title)}"
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
@@ -63,8 +74,26 @@ def lrclib_search(title, retries=2):
     raise last
 
 
-def pick_synced(results, duration):
-    synced = [r for r in results if r.get("syncedLyrics") and r["syncedLyrics"].strip()]
+def pairs(text):
+    """Its different pairs of neighbouring words, and of Chinese, Japanese and Korean characters."""
+    found = set()
+    for line in re.sub(r"\[[^\]]*\]|<[\d:.]+>", "", text.lower()).replace("’", "'").split("\n"):
+        for units in (re.findall(r"[a-z]+(?:'[a-z]+)?", line), re.sub(r"[^\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]", "", line)):
+            found.update(zip(units, units[1:]))
+    return found
+
+
+def same_lyrics(one, other):
+    """Whether two lyrics are of one song; None when there is too little text to tell. As src/utils/lyricsMatch.ts."""
+    a, b = pairs(one), pairs(other)
+    least = min(len(a), len(b))
+    return None if least < 12 else len(a & b) / least >= 0.2
+
+
+def pick_synced(results, duration, plain=""):
+    synced = [r for r in results if r.get("syncedLyrics") and r["syncedLyrics"].strip()
+              and same_lyrics(plain, r["syncedLyrics"]) is not False
+              and not (duration and abs((r.get("duration") or 0) - duration) > LONGEST_GAP)]
     if not synced:
         return None
     if duration and duration > 0:
@@ -136,7 +165,8 @@ def main():
             continue
         try:
             results = lrclib_search(title)
-            lrc = pick_synced(results, durations.get(sid))
+            plain = Path(args.lyrics_dir, f"link.{sid}.mp3.l").read_text(encoding="utf-8", errors="ignore")
+            lrc = pick_synced(results, durations.get(sid) or audio_length(sid), plain)
             if lrc and TS_RE.search(lrc):
                 with open(outp, "w", encoding="utf-8") as f:
                     f.write(lrc)

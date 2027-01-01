@@ -101,6 +101,13 @@ lyrics API (~3M tracks). `services/lyricsService.ts`:
 catalog has no artist field and titles are derived from the first lyric line, so match
 rate will be **modest**. This is best-effort enrichment, not a guarantee.
 
+**Same title, another song:** choosing by title and length alone gave about one older song in four
+the lyrics of a different song (corrected on 2027-01-01). So both the page (`src/utils/lyricsMatch.ts`)
+and `scripts/karaoke/fetch_synced_lyrics.py` now also compare the words with the song's plain `.l`
+lyrics, and its length with the song's (10 s at most, as other recordings of a song are timed differently),
+and take nothing rather than another song's lines. Keep the two in step;
+`npm run test:lyrics` checks both on the same cases.
+
 ### Rendering & fallback (`LyricsPanel.vue`)
 
 ```

@@ -335,6 +335,7 @@ test('the API is for admins, checks its input and builds the links itself', asyn
     requireAdmin: (req, res, next) => (req.headers.authorization === 'admin' ? next() : res.status(403).json({})),
     networks: '', mediaBaseUrl: 'https://music.example/', isKaraokeSong: id => id === 5, isImportedSong: id => id === 7,
     lyricVideo: (id, karaoke) => (id === 8 ? { path: `/tv-lyrics/link.8${karaoke ? '.karaoke' : ''}.mp4?v=1`, step: 4 } : null),
+    coverQuery: id => (id === 8 ? '?v=2' : ''),
     search: async () => [{ id: 'tv', name: 'TV', model: 'Chromecast', video: true, address: '192.168.0.9', port: 8009 }],
     createPlayer: (device, options) => new CastPlayer(device, { ...options, connect: fake.connect, log: () => {} }),
   })
@@ -371,7 +372,11 @@ test('the API is for admins, checks its input and builds the links itself', asyn
     'https://music.example/api/dig/files/link.7.mp3',
     'https://music.example/tv-lyrics/link.8.mp4?v=1', // no instrumental: the original, with its lyrics
   ])
-  assert.equal(fake.loads[1].media.metadata.images[0].url, 'https://music.example/api/dig/poster/7')
+  assert.deepEqual(fake.loads.map(load => load.media.metadata.images[0].url), [
+    'https://music.example/data/poster/link.5.jpg',
+    'https://music.example/api/dig/poster/7',
+    'https://music.example/data/poster/link.8.jpg?v=2', // a replaced cover
+  ])
   const view = (await call('/tv')).body.data
   assert.equal(view.song.title, 'Plain')
   assert.equal((await call('/tv/stop', {})).body.data.state, 'ended')

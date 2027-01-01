@@ -8,7 +8,7 @@
     "build": "vue-tsc && vite build",
     "preview": "vite preview",
     "type-check": "vue-tsc --noEmit",
-    "test:lyrics": "node --test scripts/lyrics-timing.test.mjs",
+    "test:lyrics": "node --test scripts/lyrics-timing.test.mjs scripts/lyrics-match.test.mjs",
     "test:karaoke-guide": "node --test server/karaoke-guide.test.js scripts/karaoke-guide-sync.test.mjs scripts/karaoke-guide-playback.test.mjs scripts/karaoke-device.test.mjs",
     "test:karaoke-guide:browser": "node scripts/karaoke-guide-browser.test.mjs",
     "test:dig:browser": "node scripts/dig-preview-browser.test.mjs",

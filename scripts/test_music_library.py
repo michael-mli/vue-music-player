@@ -1,4 +1,5 @@
 """Offline regression checks for ingestion of a mixed legacy/Dig library."""
+import json
 import os
 from pathlib import Path
 import shlex
@@ -52,6 +53,17 @@ class ImportedIngestionTests(unittest.TestCase):
         with patch.object(fetch_posters, 'library', self.library):
             self.assertEqual(fetch_posters.read_title(1360), 'Exact title')
         self.assertEqual(self.library.poster(1360), self.imports / 'poster/link.1360.jpg')
+
+    def test_details_corrected_by_hand_survive_a_forced_run(self):
+        out = Path(self.temp.name) / 'metadata.json'
+        corrected = {'artist': 'Eagles', 'source': 'manual', 'coverVersion': 2}
+        out.write_text(json.dumps({'songs': {'1': corrected, '2': {'artist': 'Old', 'source': 'itunes'}}}))
+        with patch.object(build_metadata, 'build_one', return_value={'artist': 'Guess'}), \
+                patch.object(sys, 'argv', ['build_metadata.py', '--out', str(out), '--only', '1,2', '--force']):
+            self.assertEqual(build_metadata.main(), 0)
+        songs = json.loads(out.read_text())['songs']
+        self.assertEqual(songs['1'], corrected)
+        self.assertEqual(songs['2']['artist'], 'Guess')
 
     def test_synced_lyrics_preserved_even_when_forced(self):
         out = Path(self.temp.name) / 'synced'

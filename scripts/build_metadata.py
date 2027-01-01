@@ -253,6 +253,9 @@ def main() -> int:
             if not args.force and index.get(key, {}).get("artist"):
                 skipped += 1
                 continue
+            if index.get(key, {}).get("source") == "manual":  # corrected by hand
+                skipped += 1
+                continue
             meta = build_one(sid, use_itunes=not args.no_itunes)
             if meta:
                 # keep previously found fields the new pass didn't produce

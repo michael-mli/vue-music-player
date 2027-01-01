@@ -66,7 +66,7 @@ For devices on the network the browser is on; Google's sender SDK, no server par
 
 ### Lyrics on the TV
 Google's Cast player has no lyrics view, so a Cast device **with a screen** gets a song with synced lyrics as a video (1080p: cover, lyrics moving past the line being sung, word by word where the `.lrc` has word times). Speakers, and songs without a video, get the MP3 as before. Both ways of casting do this in their `describe`.
-- `scripts/tv_lyrics.py` (`npm run tv:lyrics`) makes what is missing or out of date, in `/var/www/html/others/music/tv-lyrics/`: `link.{id}.mp4`, `link.{id}.karaoke.mp4` and `manifest.json` (song id -> version, used as `?v=`). About 30 s and 40 MB a song; `--check` only counts. It reads the lyrics with the app's own `parseLrc`.
+- `scripts/tv_lyrics.py` (`npm run tv:lyrics`) makes what is missing or out of date, in `/var/www/html/others/music/tv-lyrics/`: `link.{id}.mp4`, `link.{id}.karaoke.mp4` and `manifest.json` (song id -> version, used as `?v=`). About 30 s and 40 MB a song; `--check` only counts. Recordings over 30 minutes (collections of songs) get none. It reads the lyrics with the app's own `parseLrc`.
 - `ingest.sh` makes them for new songs. **After correcting a song's `.lrc`, title or cover, run it again**; after changing the picture or encoding, raise `DESIGN` in it (Cloudflare keeps the files by their `?v=`).
 - It needs the Windows fonts in `/mnt/c/Windows/Fonts` (or `TV_LYRICS_FONTS`) and a Node that runs TypeScript.
 - Starting inside a video, a Chromecast first plays through from the key frame before, silently and in real time (10 s with one every 10 s). So there is one every 4 s (`STEP`, `step` in the manifest), and loads and seeks go to just after one: up to 4 s earlier than asked. HLS was no faster.

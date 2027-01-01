@@ -8,10 +8,11 @@
  * sync. Successful results are cached in memory for the session. When neither has synced lyrics, callers
  * fall back to the plain-text lyrics. See KARAOKE.md.
  */
-import config, { getSyncedLyricsUrl, hasManualLyrics } from '@/config'
+import config, { getLyricsUrl, getSyncedLyricsUrl, hasManualLyrics } from '@/config'
 import { songService } from '@/services/songService'
 import type { LyricLine, Song } from '@/types'
 import { parseLrc } from '@/utils/lyricsTiming'
+import { LONGEST_GAP, sameLyrics } from '@/utils/lyricsMatch'
 export { parseLrc, activeLineIndex } from '@/utils/lyricsTiming'
 
 const LRCLIB_TIMEOUT_MS = 10_000
@@ -69,7 +70,17 @@ class LyricsService {
     }
   }
 
-  /** Fallback: query LRCLIB by title (+ closest duration) for songs not yet cached. */
+  /** The song's own plain lyrics, or '' when it has none. */
+  private async fetchPlain(id: number): Promise<string> {
+    try {
+      const res = await fetch(getLyricsUrl(`link.${id}.mp3.l`))
+      const text = res.ok ? await res.text() : ''
+      return /^\s*<(!doctype|html)/i.test(text) ? '' : text // a missing file gives the app's page
+    } catch { return '' }
+  }
+
+  /** Fallback: query LRCLIB by title (+ closest duration) for songs not yet cached. Other songs
+   * have the same title, so the words have to match the song's plain lyrics, and the length be near. */
   private async fetchFromLrclib(song: Song, duration?: number): Promise<LyricLine[] | null> {
     let title = (song.title || '').trim()
     if (!title || title.startsWith('Song ')) {
@@ -77,6 +88,7 @@ class LyricsService {
     }
     if (!title || title.startsWith('Song ')) return null
 
+    const plain = await this.fetchPlain(song.id)
     const base = config.lrclibBaseUrl.replace(/\/$/, '')
     for (let attempt = 0; attempt < LRCLIB_MAX_ATTEMPTS; attempt++) {
       const controller = new AbortController()
@@ -89,7 +101,9 @@ class LyricsService {
         if (!res.ok) throw new Error('LRCLIB ' + res.status)
         const results = (await res.json()) as Array<{ syncedLyrics?: string | null; duration?: number }>
         if (!Array.isArray(results)) return null
-        const withSynced = results.filter((r) => r.syncedLyrics && r.syncedLyrics.trim())
+        const withSynced = results.filter((r) => r.syncedLyrics && r.syncedLyrics.trim()
+          && !(duration && duration > 0 && Math.abs((r.duration ?? 0) - duration) > LONGEST_GAP)
+          && sameLyrics(plain, r.syncedLyrics) !== false)
         if (!withSynced.length) return null
 
         let best = withSynced[0]
