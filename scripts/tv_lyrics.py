@@ -341,7 +341,7 @@ def find_songs(ids=None):
     metadata = read_json(WEB / 'metadata.json', {}).get('songs', {})
     karaoke = set(read_json(WEB / 'karaoke/karaoke_manifest.json', {}).get('ids', []))
     wanted = ids if ids is not None else sorted({int(match[1]) for root in (WEB / 'synced', library.import_root / 'synced')
-                                                 for path in root.glob('link.*.lrc') if (match := re.fullmatch(r'link\.(\d+)\.lrc', path.name))})
+                                                 for path in root.glob('link.*.lrc') if (match := re.fullmatch(r'link\.(\d+)\.lrc', path.name))}, reverse=True)  # the newest songs first
     songs = []
     for song_id in wanted:
         lrc = next((path for path in (WEB / 'synced' / f'link.{song_id}.lrc', library.import_root / 'synced' / f'link.{song_id}.lrc') if path.is_file()), None)
