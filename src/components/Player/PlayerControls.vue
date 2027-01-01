@@ -8,7 +8,7 @@
       </div>
       <div class="flex-1 min-w-0">
         <p class="text-xs font-medium text-light-text-primary dark:text-white break-words">{{ currentSong.title }} (#{{ currentSong.id }})</p>
-        <p class="text-xs text-light-text-secondary dark:text-gray-400 break-words">{{ $t('player.currentlyPlaying') }} • {{ formattedTotalPlaytime }} • {{ $t('player.sessionTime') }} {{ formattedSessionPlaytime }}</p>
+        <p class="text-xs text-light-text-secondary dark:text-gray-400 break-words">{{ cast.device ? $t('cast.playingOn', { device: cast.device.name }) : $t('player.currentlyPlaying') }} • {{ formattedTotalPlaytime }} • {{ $t('player.sessionTime') }} {{ formattedSessionPlaytime }}</p>
       </div>
       <button
         @click="toggleFavorite"
@@ -21,6 +21,7 @@
           ]" 
         />
       </button>
+      <CastButton compact class="ml-1" />
     </div>
     
     <!-- Progress Bar - Mobile -->
@@ -256,7 +257,8 @@
 
         <button
           @click="$emit('toggle-visualizer')"
-          class="p-1 rounded-full text-gray-400 hover:text-white transition-colors duration-200"
+          :disabled="playerStore.casting"
+          class="p-1 rounded-full text-gray-400 hover:text-white transition-colors duration-200 disabled:opacity-40"
           :title="$t('visualizer.toggle')"
         >
           <SparklesIcon class="w-4 h-4" />
@@ -296,7 +298,7 @@
         </div>
         <div class="flex-1 min-w-0">
           <p class="text-sm font-medium text-light-text-primary dark:text-white break-words">{{ currentSong.title }} (#{{ currentSong.id }})</p>
-          <p class="text-xs text-light-text-secondary dark:text-gray-400 break-words">{{ $t('player.currentlyPlaying') }} • {{ formattedTotalPlaytime }} • {{ $t('player.sessionTime') }} {{ formattedSessionPlaytime }}</p>
+          <p class="text-xs text-light-text-secondary dark:text-gray-400 break-words">{{ cast.device ? $t('cast.playingOn', { device: cast.device.name }) : $t('player.currentlyPlaying') }} • {{ formattedTotalPlaytime }} • {{ $t('player.sessionTime') }} {{ formattedSessionPlaytime }}</p>
         </div>
         <button 
           @click="toggleFavorite"
@@ -309,6 +311,7 @@
             ]" 
           />
         </button>
+        <CastButton class="ml-1" />
       </div>
     </div>
     
@@ -557,10 +560,11 @@
         </div>
       </div>
 
-      <!-- Visualizer Toggle (Desktop) -->
+      <!-- Visualizer Toggle (Desktop). It draws the sound of this page, which is silent while casting. -->
       <button
         @click="$emit('toggle-visualizer')"
-        class="p-2 rounded-full text-gray-400 hover:text-white transition-colors duration-200 mr-2"
+        :disabled="playerStore.casting"
+        class="p-2 rounded-full text-gray-400 hover:text-white transition-colors duration-200 mr-2 disabled:opacity-40"
         :title="$t('visualizer.toggle')"
       >
         <SparklesIcon class="w-5 h-5" />
@@ -635,10 +639,12 @@ import {
 } from '@heroicons/vue/24/outline'
 import { useWakeLock } from '@/composables/useWakeLock'
 import { usePlayerStore } from '@/stores/player'
+import { useCastStore } from '@/stores/cast'
 import { useSongsStore } from '@/stores/songs'
 import { usePlaylistsStore } from '@/stores/playlists'
 import ProgressBar from './ProgressBar.vue'
 import VolumeControl from './VolumeControl.vue'
+import CastButton from './CastButton.vue'
 import SongCover from '@/components/UI/SongCover.vue'
 import ShareSongModal from '@/components/UI/ShareSongModal.vue'
 
@@ -650,6 +656,7 @@ const emit = defineEmits<{
 }>()
 
 const playerStore = usePlayerStore()
+const cast = useCastStore()
 const songsStore = useSongsStore()
 const playlistsStore = usePlaylistsStore()
 
@@ -666,8 +673,9 @@ const repeat = computed(() => playerStore.repeat)
 const karaokeMode = computed(() => playerStore.karaokeMode)
 const karaokeAvailable = computed(() => playerStore.karaokeAvailable)
 const wakeLock = useWakeLock()
-// Auto-keep-screen-on: hold the wake lock while audio is actually playing.
-watch(isPlaying, (playing) => wakeLock.setAuto(playing), { immediate: true })
+// Auto-keep-screen-on: hold the wake lock while audio is actually playing here. A phone that is
+// only the remote of a Cast device may sleep.
+watch(() => isPlaying.value && !playerStore.casting, (playing) => wakeLock.setAuto(playing), { immediate: true })
 const canPlayNext = computed(() => playerStore.canPlayNext)
 const canPlayPrevious = computed(() => playerStore.canPlayPrevious)
 const sleepTimer = computed(() => playerStore.sleepTimer)

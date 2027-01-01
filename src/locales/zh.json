@@ -457,6 +457,25 @@
     "keepAwakeOn": "始终保持屏幕常亮：开",
     "keepAwakeOff": "播放时保持屏幕常亮"
   },
+  "cast": {
+    "title": "播放设备",
+    "thisDevice": "本设备",
+    "search": "重新搜索",
+    "searching": "正在搜索设备…",
+    "none": "没有找到投放设备。",
+    "connecting": "正在连接…",
+    "playingSong": "正在播放“{title}” · 点按即可遥控",
+    "playingOn": "正在 {device} 上播放",
+    "stop": "停止投放",
+    "unreachable": "{device} 没有响应，请确认已开机。",
+    "startFailed": "无法投放到 {device}。",
+    "commandFailed": "{device} 没有响应该操作。",
+    "searchFailed": "无法搜索设备。",
+    "failed": "{device} 无法播放这些歌曲。",
+    "ended": "已结束在 {device} 上的投放。",
+    "finished": "{device} 已播完最后一首歌。",
+    "slept": "睡眠定时器到时，{device} 已停止播放。"
+  },
   "library": {
     "songs": "歌曲",
     "artists": "艺术家",

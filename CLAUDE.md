@@ -48,6 +48,14 @@ The app maintains compatibility with existing file structure:
   3. `1282` (hardcoded fallback)
 - Song metadata index (artist/album/year/genre/language/duration): `/data/metadata.json` with `/metadata.json` fallback. Built offline by `scripts/build_metadata.py` (ID3 tags via mutagen + iTunes Search API), wrapped by `scripts/metadata.sh`, runnable from the Admin page (`POST /api/admin/metadata`) and automatically during `scripts/karaoke/ingest.sh`. Note: the production `data/` dir is a read-only share, so the file is written to the web root (`/var/www/html/others/music/metadata.json`).
 
+### Remote Cast (admins only)
+Plays on the Cast devices at home from any browser; the server is the Cast sender, so music goes on with every page closed. Ported from Mics Cinema's `remote_cast.py`.
+- Server: `server/cast-protocol.js` (CASTV2 over TLS), `cast-discovery.js` (unicast mDNS, as multicast does not cross WSL's NAT), `cast-player.js` (one per device: order, repeat, karaoke, sleep timer; loads one song at a time), `cast-routes.js` (`GET /api/cast`, `GET /api/cast/:device`, `POST /api/cast/:device/:action`).
+- Client: `stores/cast.ts` (devices, polling, commands through `utils/castQueue.ts`), `components/Player/CastButton.vue`. While attached, `stores/player.ts` sends its controls to `castLink` and its audio element stays silent: any new code that plays or reads `audioElement` must respect `player.casting` (use `player.playbackPosition()`).
+- `.env.server`: `CAST_NETWORKS` (default `192.168.0.0/24`, empty turns casting off), `CAST_MEDIA_BASE_URL` (default `https://music.micstec.com`; the device fetches songs from here).
+- Restarting `karaoke-auth` ends a cast. Journal: `pm2 logs karaoke-auth | grep '\[cast\]'`.
+- Tests: `npm run test:cast`, `npm run test:cast:browser` (built app, fake devices).
+
 ### Configuration System
 Environment-based configuration in `src/config/index.ts`:
 - `VITE_MUSIC_BASE_URL` - Base URL for MP3 files

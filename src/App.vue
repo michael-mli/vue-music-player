@@ -83,7 +83,7 @@
     <!-- Music Visualizer -->
     <Teleport :to="fullscreenStage || 'body'" :disabled="!fullscreenStage">
       <MusicVisualizer v-if="!isDetachedPlayer"
-        :is-visible="showVisualizer || !!fullscreenStage"
+        :is-visible="(showVisualizer && !playerStore.casting) || !!fullscreenStage"
         :embedded="!!fullscreenStage"
         @close="showVisualizer = false"
       />
@@ -139,6 +139,7 @@ import { storeToRefs } from 'pinia'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import { MusicalNoteIcon } from '@heroicons/vue/24/outline'
 import { usePlayerStore } from '@/stores/player'
+import { useCastStore } from '@/stores/cast'
 import { useSongsStore } from '@/stores/songs'
 import { usePlaylistsStore } from '@/stores/playlists'
 import { useAuthStore } from '@/stores/auth'
@@ -165,6 +166,7 @@ import DebugPanel from '@/components/Debug/DebugPanel.vue'
 
 // Stores
 const playerStore = usePlayerStore()
+const castStore = useCastStore()
 const songsStore = useSongsStore()
 const playlistsStore = usePlaylistsStore()
 const authStore = useAuthStore()
@@ -253,8 +255,9 @@ async function loadLibrary() {
   // Fetch any uncached titles in the background (shows progress overlay on first use)
   await songsStore.fetchUncachedTitles()
   
-  // Auto-play a random song after data is loaded (skip if accessing direct song URL)
-  if (!isDirectSongAccess() && !isDetachedPlayer.value && !karaokeDevice.grant) {
+  // Auto-play a random song after data is loaded (skip if accessing direct song URL, or if a
+  // Cast device still plays what this page started before it was reloaded)
+  if (!isDirectSongAccess() && !isDetachedPlayer.value && !karaokeDevice.grant && !await castStore.restore()) {
     await startRandomSong()
   }
   
@@ -415,7 +418,7 @@ function resetInactivityTimer() {
   }
   
   // Only start timer if music is playing and visualizer is not already active
-  if (playerStore.isPlaying && !showVisualizer.value) {
+  if (playerStore.isPlaying && !playerStore.casting && !showVisualizer.value) {
     inactivityTimer.value = window.setTimeout(() => {
       showVisualizer.value = true
       console.log('Auto-activated visualizer after 15 seconds of inactivity')

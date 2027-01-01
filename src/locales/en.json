@@ -457,6 +457,25 @@
     "keepAwakeOn": "Always keep screen on: ON",
     "keepAwakeOff": "Keep screen on while playing"
   },
+  "cast": {
+    "title": "Play on",
+    "thisDevice": "This device",
+    "search": "Search again",
+    "searching": "Looking for devices…",
+    "none": "No Cast devices found.",
+    "connecting": "Connecting…",
+    "playingSong": "Playing “{title}” · tap to control",
+    "playingOn": "Playing on {device}",
+    "stop": "Stop casting",
+    "unreachable": "{device} did not answer. Is it switched on?",
+    "startFailed": "Could not start casting to {device}.",
+    "commandFailed": "{device} did not respond to that.",
+    "searchFailed": "Could not look for devices.",
+    "failed": "{device} could not play the songs.",
+    "ended": "Casting to {device} ended.",
+    "finished": "{device} played the last song.",
+    "slept": "Sleep timer: {device} stopped."
+  },
   "library": {
     "songs": "Songs",
     "artists": "Artists",

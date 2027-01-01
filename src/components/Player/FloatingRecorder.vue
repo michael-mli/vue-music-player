@@ -68,7 +68,8 @@ const showResult = ref(false)
 const previewAudio = ref<HTMLAudioElement | null>(null)
 
 // Present the whole time karaoke mode is on — on every page, Karaoke included
-const visible = computed(() => !playerStore.partyAudioOwned && playerStore.karaokeMode && recorder.supported.value)
+// (not while casting: the backing track then sounds in another room, out of step with the mic)
+const visible = computed(() => !playerStore.partyAudioOwned && !playerStore.casting && playerStore.karaokeMode && recorder.supported.value)
 // Recording needs a current song with an instrumental
 const canRecord = computed(() => !!playerStore.currentSong && playerStore.karaokeAvailable)
 
@@ -101,7 +102,7 @@ watch(() => playerStore.karaokeMode, (on) => {
 
 // Keep the finished take available when returning to solo mode, release the mic,
 // and cancel a pending permission request before party audio can be enabled.
-watch(() => playerStore.partyAudioOwned, (owned) => {
+watch(() => playerStore.partyAudioOwned || playerStore.casting, (owned) => {
   if (owned) { previewAudio.value?.pause(); recorder.stop() }
 }, { flush: 'sync' })
 

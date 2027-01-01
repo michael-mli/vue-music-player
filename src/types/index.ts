@@ -122,3 +122,43 @@ export interface MediaSessionMetadata {
   album?: string
   artwork?: MediaImage[]
 }
+
+/** A Cast device at home, as /api/cast lists it. */
+export interface CastDevice {
+  id: string
+  name: string
+  model: string
+  /** Has a screen; speakers do not. */
+  video: boolean
+  playing: CastView | null
+}
+
+/** What the server plays on a Cast device (server/cast-player.js). */
+export interface CastView {
+  song: { id: number; title: string }
+  state: 'loading' | 'playing' | 'paused' | 'buffering' | 'ended' | 'failed' | 'lost'
+  reason: string | null
+  paused: boolean
+  time: number
+  duration: number
+  karaoke: boolean
+  sleep: number
+  volume: { level: number; muted: boolean; fixed: boolean } | null
+  hasPrevious: boolean
+  hasNext: boolean
+  shuffle: boolean
+  repeat: 'none' | 'one' | 'all'
+  /** Ids of explicitly requested songs still to play. */
+  requested: number[]
+}
+
+export interface CastSong { id: number; title: string; artist: string; once?: boolean }
+export interface CastOrder { upcoming: CastSong[]; shuffle: boolean; repeat: 'none' | 'one' | 'all'; karaoke: boolean }
+export type CastAction = 'play' | 'resume' | 'pause' | 'next' | 'previous' | 'seek' | 'karaoke' | 'volume' | 'sleep' | 'order' | 'stop'
+
+/** The player's line to the Cast device that plays for this page. */
+export interface CastLink {
+  /** A function body is read when the command is sent, so it is never out of date. */
+  send(action: CastAction, body?: object | (() => object)): void
+  position(): number
+}

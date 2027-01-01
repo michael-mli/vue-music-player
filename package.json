@@ -19,6 +19,8 @@
     "test:party:browser": "node scripts/party-browser.test.mjs",
     "test:party:ui": "node scripts/party-ui-browser.test.mjs",
     "test:party:load": "node scripts/party-load.test.mjs",
+    "test:cast": "node --test server/cast.test.js scripts/cast-queue.test.mjs",
+    "test:cast:browser": "node scripts/cast-browser.test.mjs",
     "test:party:tls": "node --test scripts/party-media-tls.test.mjs",
     "test:party:pwa": "node scripts/party-pwa-browser.test.mjs",
     "test:pwa:update": "node --test scripts/pwa-update.test.mjs",

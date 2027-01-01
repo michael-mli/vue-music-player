@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
-import type { Song, PlayerState, PlayMode } from '@/types'
+import { ref, computed, shallowRef } from 'vue'
+import type { Song, PlayerState, PlayMode, CastLink, CastOrder, CastView } from '@/types'
 import { getMusicUrl, getPosterUrl, getInstrumentalUrl } from '@/config'
 import { songService } from '@/services/songService'
 import { audioCacheService } from '@/services/audioCacheService'
@@ -14,8 +14,16 @@ export const usePlayerStore = defineStore('player', () => {
   const currentSong = ref<Song | null>(null)
   const isPlaying = ref(false)
   const partyAudioOwned = ref(false)
+  // Set while a Cast device plays for this page (stores/cast.ts). The audio element stays
+  // silent then, and every control below goes to the device instead.
+  const castLink = shallowRef<CastLink | null>(null)
+  const casting = computed(() => castLink.value !== null)
+  const castHasNext = ref(false)
+  const castHasPrevious = ref(false)
+  let localSound = { volume: 0.8, muted: false } // this device's own, while the refs show the Cast device's
+  const localAudioBlocked = () => partyAudioOwned.value || casting.value
   let playbackEpoch = 0
-  const mayPlay = (epoch: number) => !partyAudioOwned.value && epoch === playbackEpoch
+  const mayPlay = (epoch: number) => !localAudioBlocked() && epoch === playbackEpoch
   const volume = ref(0.8)
   const isMuted = ref(false)
   const currentTime = ref(0)
@@ -149,12 +157,14 @@ export const usePlayerStore = defineStore('player', () => {
   })
 
   const canPlayNext = computed(() => {
+    if (casting.value) return castHasNext.value
     return requestedQueue.value.length > 0 || shuffle.value || (sequentialOrder.value === 'id-desc'
       ? nextIndexCandidates(1).length > 0
       : currentIndex.value < queue.value.length - 1 || repeat.value === 'all')
   })
 
   const canPlayPrevious = computed(() => {
+    if (casting.value) return castHasPrevious.value
     return playHistory.value.length > 0
   })
 
@@ -219,6 +229,30 @@ export const usePlayerStore = defineStore('player', () => {
     setupAudioEventListeners(audioElement.value)
   }
 
+  /** Point the audio element at a song, from memory when it was preloaded. Does not play it. */
+  function loadSource(song: Song) {
+    const audio = audioElement.value
+    if (!audio) return
+    debugLogger.info('PLAYER', `Loading #${song.id} into the active audio element`)
+    audio.pause()
+    const cachedUrl = audioCacheService.takeCachedUrl(song.id)
+    const useKaraoke = karaokeMode.value && karaokeService.isAvailable(song.id)
+    debugLogger.info('PLAYER', `#${song.id} source: ${useKaraoke ? 'KARAOKE INSTRUMENTAL ♪' : cachedUrl ? 'IN-MEMORY BLOB ✓' : 'NETWORK (not preloaded in time)'}`)
+    audio.src = sourceUrlFor(song, cachedUrl)
+    audio.load()
+    audio.currentTime = 0
+    // Release the previous track's in-memory blob now that we've switched off it
+    if (currentObjectUrl && currentObjectUrl !== audio.src) {
+      try { URL.revokeObjectURL(currentObjectUrl) } catch { /* already revoked */ }
+    }
+    // Only the original (non-karaoke) blob is owned here; in karaoke mode we used the
+    // network instrumental and the cached blob (if any) was already taken from the cache.
+    currentObjectUrl = useKaraoke ? null : cachedUrl
+    if (useKaraoke && cachedUrl) {
+      try { URL.revokeObjectURL(cachedUrl) } catch { /* already revoked */ }
+    }
+  }
+
   async function playSongFromHistory(song: Song) {
     if (partyAudioOwned.value) return
     ++playbackEpoch
@@ -245,24 +279,7 @@ export const usePlayerStore = defineStore('player', () => {
         // what makes background auto-advance reliable in an installed PWA, where the OS
         // throttles network once backgrounded (an un-cached track stalls on load or
         // mid-song). Falls back to the normal URL if it wasn't preloaded in time.
-        debugLogger.info('PLAYER', `Loading #${song.id} into the active audio element`)
-        audioElement.value.pause()
-        const cachedUrl = audioCacheService.takeCachedUrl(song.id)
-        const useKaraoke = karaokeMode.value && karaokeService.isAvailable(song.id)
-        debugLogger.info('PLAYER', `#${song.id} source: ${useKaraoke ? 'KARAOKE INSTRUMENTAL ♪' : cachedUrl ? 'IN-MEMORY BLOB ✓' : 'NETWORK (not preloaded in time)'}`)
-        audioElement.value.src = sourceUrlFor(song, cachedUrl)
-        audioElement.value.load()
-        audioElement.value.currentTime = 0
-        // Release the previous track's in-memory blob now that we've switched off it
-        if (currentObjectUrl && currentObjectUrl !== audioElement.value.src) {
-          try { URL.revokeObjectURL(currentObjectUrl) } catch { /* already revoked */ }
-        }
-        // Only the original (non-karaoke) blob is owned here; in karaoke mode we used the
-        // network instrumental and the cached blob (if any) was already taken from the cache.
-        currentObjectUrl = useKaraoke ? null : cachedUrl
-        if (useKaraoke && cachedUrl) {
-          try { URL.revokeObjectURL(cachedUrl) } catch { /* already revoked */ }
-        }
+        loadSource(song)
 
         debugLogger.info('PLAYER', `Calling play() for #${song.id}`)
         await play()
@@ -304,11 +321,6 @@ export const usePlayerStore = defineStore('player', () => {
       }
     }
 
-    // Mark transition early — before any async work — so the pause event from the
-    // previous song's 'ended' doesn't reset lastPlayState to false
-    isTransitioning.value = true
-    lastPlayState.value = true
-
     // Use cached title if available (titles are loaded at startup and cached in localStorage)
     if (song.title.startsWith('Song ')) {
       const cached = songService.getCachedTitle(song.id)
@@ -316,6 +328,20 @@ export const usePlayerStore = defineStore('player', () => {
         song = { ...song, title: cached }
       }
     }
+
+    if (castLink.value) {
+      currentSong.value = song
+      currentTime.value = 0
+      duration.value = song.duration || 0
+      isPlaying.value = true
+      castLink.value.send('play', () => ({ song: castSong(song), start: 0, ...castOrder() }))
+      return
+    }
+
+    // Mark transition early — before any async work — so the pause event from the
+    // previous song's 'ended' doesn't reset lastPlayState to false
+    isTransitioning.value = true
+    lastPlayState.value = true
 
     currentSong.value = song
     endedHandled.value = false
@@ -333,24 +359,7 @@ export const usePlayerStore = defineStore('player', () => {
         // what makes background auto-advance reliable in an installed PWA, where the OS
         // throttles network once backgrounded (an un-cached track stalls on load or
         // mid-song). Falls back to the normal URL if it wasn't preloaded in time.
-        debugLogger.info('PLAYER', `Loading #${song.id} into the active audio element`)
-        audioElement.value.pause()
-        const cachedUrl = audioCacheService.takeCachedUrl(song.id)
-        const useKaraoke = karaokeMode.value && karaokeService.isAvailable(song.id)
-        debugLogger.info('PLAYER', `#${song.id} source: ${useKaraoke ? 'KARAOKE INSTRUMENTAL ♪' : cachedUrl ? 'IN-MEMORY BLOB ✓' : 'NETWORK (not preloaded in time)'}`)
-        audioElement.value.src = sourceUrlFor(song, cachedUrl)
-        audioElement.value.load()
-        audioElement.value.currentTime = 0
-        // Release the previous track's in-memory blob now that we've switched off it
-        if (currentObjectUrl && currentObjectUrl !== audioElement.value.src) {
-          try { URL.revokeObjectURL(currentObjectUrl) } catch { /* already revoked */ }
-        }
-        // Only the original (non-karaoke) blob is owned here; in karaoke mode we used the
-        // network instrumental and the cached blob (if any) was already taken from the cache.
-        currentObjectUrl = useKaraoke ? null : cachedUrl
-        if (useKaraoke && cachedUrl) {
-          try { URL.revokeObjectURL(cachedUrl) } catch { /* already revoked */ }
-        }
+        loadSource(song)
 
         debugLogger.info('PLAYER', `Calling play() for #${song.id}`)
         await play()
@@ -368,6 +377,12 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   async function play() {
+    if (castLink.value) {
+      if (partyAudioOwned.value || !currentSong.value) return
+      isPlaying.value = true
+      castLink.value.send('resume')
+      return
+    }
     const epoch = playbackEpoch
     if (!mayPlay(epoch)) return
     if (!audioElement.value || !currentSong.value) {
@@ -429,6 +444,7 @@ export const usePlayerStore = defineStore('player', () => {
     // Explicit stop ends the current session — the session counter restarts at 0
     // next time playback begins.
     sessionPlaytime.value = 0
+    castLink.value?.send('pause')
     if (audioElement.value) {
       audioElement.value.pause()
     }
@@ -436,6 +452,7 @@ export const usePlayerStore = defineStore('player', () => {
 
   function stopPlayback() {
     pause()
+    if (castLink.value) { seek(0); return }
     if (endFallbackTimeout.value) { clearTimeout(endFallbackTimeout.value); endFallbackTimeout.value = null }
     if (audioElement.value?.readyState && audioElement.value.readyState >= 1) audioElement.value.currentTime = 0
     currentTime.value = 0
@@ -456,13 +473,13 @@ export const usePlayerStore = defineStore('player', () => {
       if (!queueIds.has(song.id)) { queue.value.push(song); queueIds.add(song.id) }
       requestedQueue.value.push(song); requestedIds.add(song.id); added.push(song.id)
     }
-    if (added.length) void triggerReadAheadCache()
+    if (added.length) orderChanged()
     return added
   }
 
   function removeQueuedSong(songId: number) {
     requestedQueue.value = requestedQueue.value.filter(song => song.id !== songId)
-    void triggerReadAheadCache()
+    orderChanged()
   }
 
   function setPartyAudioOwnership(owned: boolean) {
@@ -527,6 +544,7 @@ export const usePlayerStore = defineStore('player', () => {
 
   async function nextSong() {
     if (partyAudioOwned.value) return
+    if (castLink.value) { castLink.value.send('next'); return }
     const requested = requestedQueue.value.shift()
     if (requested) {
       ++readAheadGeneration
@@ -578,6 +596,7 @@ export const usePlayerStore = defineStore('player', () => {
 
   async function previousSong() {
     if (partyAudioOwned.value) return
+    if (castLink.value) { castLink.value.send('previous'); return }
     if (!canPlayPrevious.value || playHistory.value.length === 0) return
 
     // Get the last played song from history
@@ -596,6 +615,11 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   function seek(time: number) {
+    if (castLink.value) {
+      currentTime.value = time
+      castLink.value.send('seek', { time })
+      return
+    }
     if (audioElement.value) {
       audioElement.value.currentTime = time
       currentTime.value = time
@@ -612,12 +636,14 @@ export const usePlayerStore = defineStore('player', () => {
   function setKaraokeMode(value: boolean) {
     karaokeMode.value = value
     localStorage.setItem(KARAOKE_MODE_KEY, String(value))
+    if (casting.value) orderChanged()
   }
 
   async function toggleKaraoke() {
     if (partyAudioOwned.value) return
     karaokeMode.value = !karaokeMode.value
     localStorage.setItem(KARAOKE_MODE_KEY, String(karaokeMode.value))
+    if (castLink.value) { castLink.value.send('karaoke', { karaoke: karaokeMode.value }); return }
 
     const audio = audioElement.value
     const song = currentSong.value
@@ -657,6 +683,11 @@ export const usePlayerStore = defineStore('player', () => {
 
   function setVolume(newVolume: number) {
     volume.value = Math.max(0, Math.min(1, newVolume))
+    if (castLink.value) {
+      if (volume.value > 0) isMuted.value = false
+      castLink.value.send('volume', { level: volume.value, muted: isMuted.value })
+      return
+    }
     if (audioElement.value) {
       audioElement.value.volume = volume.value
     }
@@ -667,6 +698,7 @@ export const usePlayerStore = defineStore('player', () => {
 
   function toggleMute() {
     isMuted.value = !isMuted.value
+    if (castLink.value) { castLink.value.send('volume', { muted: isMuted.value }); return }
     if (audioElement.value) {
       audioElement.value.muted = isMuted.value || recordingDuck
     }
@@ -694,7 +726,7 @@ export const usePlayerStore = defineStore('player', () => {
     if (!isAndroid) return
     micOutputResetPending = true
     localStorage.setItem(MIC_OUTPUT_RESET_KEY, '1')
-    if (partyAudioOwned.value || document.hidden || micOutputResetInFlight) return
+    if (localAudioBlocked() || document.hidden || micOutputResetInFlight) return
 
     cancelScheduledMicOutputReset()
     micOutputResetTimer = window.setTimeout(() => {
@@ -729,7 +761,7 @@ export const usePlayerStore = defineStore('player', () => {
    * creates, while preserving the current source, position, volume and play state.
    */
   async function rebuildAudioOutputAfterMic() {
-    if (partyAudioOwned.value || !isAndroid || document.hidden || micOutputResetInFlight || !micOutputResetPending) return
+    if (localAudioBlocked() || !isAndroid || document.hidden || micOutputResetInFlight || !micOutputResetPending) return
     const epoch = playbackEpoch
 
     const oldAudio = audioElement.value
@@ -810,7 +842,7 @@ export const usePlayerStore = defineStore('player', () => {
     
     // When shuffle mode changes, trigger new cache predictions
     if (currentSong.value) {
-      triggerReadAheadCache()
+      orderChanged()
     }
   }
 
@@ -827,7 +859,7 @@ export const usePlayerStore = defineStore('player', () => {
     if (repeat.value === 'one') repeat.value = 'none'
     ++readAheadGeneration
     nextUpIndex.value = -1
-    if (currentSong.value) void triggerReadAheadCache()
+    if (currentSong.value) orderChanged()
   }
 
   function toggleRepeat() {
@@ -845,12 +877,12 @@ export const usePlayerStore = defineStore('player', () => {
     
     // When repeat mode changes, trigger new cache predictions
     if (currentSong.value) {
-      triggerReadAheadCache()
+      orderChanged()
     }
   }
 
   async function handleSongEnd() {
-    if (partyAudioOwned.value) return
+    if (localAudioBlocked()) return
     // Prevent duplicate handling (from both 'ended' event and timeupdate fallback)
     if (endedHandled.value) {
       debugLogger.warn('PLAYER', 'handleSongEnd SKIPPED — already handled', snapAudio())
@@ -889,7 +921,7 @@ export const usePlayerStore = defineStore('player', () => {
 
     // Handle app returning to foreground — mobile browsers can suspend audio in background
     document.addEventListener('visibilitychange', () => {
-      if (partyAudioOwned.value) return
+      if (localAudioBlocked()) return
       const hidden = document.hidden
       debugLogger.info('VIS', `visibilitychange — hidden=${hidden} lastPlayState=${lastPlayState.value} ${snapAudio()}`)
 
@@ -970,7 +1002,7 @@ export const usePlayerStore = defineStore('player', () => {
   }
   
   function handleAudioError(error: MediaError) {
-    if (partyAudioOwned.value) return
+    if (localAudioBlocked()) return
     const epoch = playbackEpoch
     // MediaError codes:
     // 1 = MEDIA_ERR_ABORTED - fetching aborted by user
@@ -1087,6 +1119,7 @@ export const usePlayerStore = defineStore('player', () => {
     const { signal } = currentAudioAbortController
 
     audio.addEventListener('loadedmetadata', () => {
+      if (casting.value) return
       duration.value = audio.duration || 0
       networkRetryAttempts.value = 0
       updateMediaPositionState()
@@ -1109,6 +1142,7 @@ export const usePlayerStore = defineStore('player', () => {
     let lastLoggedSecond = -1
     let lastPositionSecond = -1
     audio.addEventListener('timeupdate', () => {
+      if (casting.value) return
       currentTime.value = audio.currentTime || 0
 
       // Keep the OS media-session position fresh (throttled to ~1/s) so background
@@ -1196,7 +1230,7 @@ export const usePlayerStore = defineStore('player', () => {
     }, { signal })
 
     audio.addEventListener('playing', () => {
-      if (partyAudioOwned.value) { audio.pause(); return }
+      if (localAudioBlocked()) { audio.pause(); return }
       if (stallTimeout.value) {
         clearTimeout(stallTimeout.value)
         stallTimeout.value = null
@@ -1220,7 +1254,7 @@ export const usePlayerStore = defineStore('player', () => {
     }, { signal })
 
     audio.addEventListener('play', () => {
-      if (partyAudioOwned.value) { audio.pause(); return }
+      if (localAudioBlocked()) { audio.pause(); return }
       debugLogger.info('AUDIO', `play event fired — ${snapAudio()}`)
       isPlaying.value = true
       sessionStartTime.value = Date.now()
@@ -1236,7 +1270,7 @@ export const usePlayerStore = defineStore('player', () => {
       // Skip state updates during song transitions — playSong calls pause() before loading the
       // next track, so this pause is intentional and play() will be called right after
       debugLogger.info('AUDIO', `pause event fired — transitioning=${isTransitioning.value} ${snapAudio()}`)
-      if (isTransitioning.value) return
+      if (isTransitioning.value || casting.value) return
       isPlaying.value = false
       stopPlaytimeTracking()
       stopSleepTimerCountdown()
@@ -1264,7 +1298,11 @@ export const usePlayerStore = defineStore('player', () => {
       const index = queue.value.findIndex(song => song.id === requested.id)
       if (index >= 0) return [index]
     }
+    return queueCandidates(max)
+  }
 
+  /** The same, for the songs after any explicit requests. */
+  function queueCandidates(max: number): number[] {
     if (shuffle.value) {
       const eligible = queue.value
         .map((song, idx) => ({ song, idx }))
@@ -1308,7 +1346,7 @@ export const usePlayerStore = defineStore('player', () => {
    * streaming playback will fail and must not silently skip a song.
    */
   async function triggerReadAheadCache() {
-    if (partyAudioOwned.value) return
+    if (localAudioBlocked()) return
     const generation = ++readAheadGeneration
     const activeQueue = queue.value
     const activeSong = currentSong.value
@@ -1357,7 +1395,7 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   function updateMediaSession() {
-    if (!partyAudioOwned.value && 'mediaSession' in navigator && currentSong.value) {
+    if (!localAudioBlocked() && 'mediaSession' in navigator && currentSong.value) {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: currentSong.value.title,
         artist: 'Unknown Artist',
@@ -1385,7 +1423,7 @@ export const usePlayerStore = defineStore('player', () => {
    * background playback survive aggressive battery optimization (e.g. newer OneUI).
    */
   function updateMediaPositionState() {
-    if (partyAudioOwned.value || !('mediaSession' in navigator) || !('setPositionState' in navigator.mediaSession)) return
+    if (localAudioBlocked() || !('mediaSession' in navigator) || !('setPositionState' in navigator.mediaSession)) return
     const audio = audioElement.value
     if (!audio) return
     const dur = audio.duration
@@ -1399,6 +1437,110 @@ export const usePlayerStore = defineStore('player', () => {
     } catch {
       // setPositionState throws on inconsistent values mid-transition — safe to ignore
     }
+  }
+
+  // ─── Casting (stores/cast.ts drives this) ─────────────────────────────────
+
+  /** What plays next changed: tell the Cast device, or preload the new choice here. */
+  function orderChanged() {
+    if (castLink.value) castLink.value.send('order', castOrder)
+    else void triggerReadAheadCache()
+  }
+
+  const castSong = ({ id, title, artist }: Song) => ({ id, title: title.slice(0, 120), artist: (artist || '').slice(0, 80) })
+
+  /** What a Cast device plays after the current song, decided ahead so it can go on without this page. */
+  function castOrder(): CastOrder {
+    const currentId = currentSong.value?.id
+    return {
+      upcoming: [
+        ...requestedQueue.value.map(song => ({ ...castSong(song), once: true })),
+        ...queueCandidates(450).map(index => queue.value[index]).filter(song => song.id !== currentId).map(castSong),
+      ],
+      shuffle: shuffle.value, repeat: repeat.value, karaoke: karaokeMode.value,
+    }
+  }
+
+  /** What to send a Cast device so it takes over from here. */
+  function castRequest() {
+    if (!currentSong.value) return null
+    return { song: castSong(currentSong.value), start: currentTime.value, sleep: isSleepTimerActive.value ? sleepTimerRemaining.value : 0, ...castOrder() }
+  }
+
+  /** Hand playback to a Cast device and fall silent here. */
+  function attachCast(link: CastLink) {
+    if (!casting.value) localSound = { volume: volume.value, muted: isMuted.value }
+    ++playbackEpoch
+    ++readAheadGeneration
+    nextUpIndex.value = -1
+    isTransitioning.value = false
+    lastPlayState.value = false
+    bgHiddenAt = 0
+    cancelScheduledMicOutputReset()
+    if (stallTimeout.value) { clearTimeout(stallTimeout.value); stallTimeout.value = null }
+    if (endFallbackTimeout.value) { clearTimeout(endFallbackTimeout.value); endFallbackTimeout.value = null }
+    castLink.value = link
+    castHasNext.value = castHasPrevious.value = false
+    stopPlaytimeTracking()
+    stopSleepTimerCountdown()
+    audioElement.value?.pause()
+    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'none'
+  }
+
+  /** Show what the Cast device does. song is the library's entry for the view's song. */
+  function applyCast(view: CastView, song: Song) {
+    if (!casting.value) return
+    if (currentSong.value?.id !== song.id) {
+      currentSong.value = song
+      currentIndex.value = queue.value.findIndex(item => item.id === song.id)
+    }
+    if (requestedQueue.value.some(item => !view.requested.includes(item.id))) {
+      requestedQueue.value = requestedQueue.value.filter(item => view.requested.includes(item.id))
+    }
+    duration.value = view.duration || song.duration || 0
+    isPlaying.value = !view.paused
+    castHasNext.value = view.hasNext
+    castHasPrevious.value = view.hasPrevious
+    karaokeMode.value = view.karaoke
+    shuffle.value = view.shuffle
+    repeat.value = view.repeat
+    if (view.volume) { volume.value = view.volume.level; isMuted.value = view.volume.muted }
+    sleepTimerRemaining.value = view.sleep
+    if (!view.sleep) sleepTimer.value = 0
+    else if (!sleepTimer.value) sleepTimer.value = Math.ceil(view.sleep / 60)
+    if (view.state === 'playing') { if (!playtimeInterval.value) startPlaytimeTracking() }
+    else stopPlaytimeTracking()
+  }
+
+  /** Take playback back from the Cast device, at the place it reached. */
+  async function detachCast({ resume = false, slept = false } = {}) {
+    if (!casting.value) return
+    const song = currentSong.value, position = currentTime.value
+    castLink.value = null
+    isPlaying.value = false
+    stopPlaytimeTracking()
+    volume.value = localSound.volume
+    isMuted.value = localSound.muted
+    if (slept) clearSleepTimer()
+    const audio = audioElement.value
+    if (!audio || !song) return
+    audio.volume = volume.value
+    audio.muted = isMuted.value || recordingDuck
+    endedHandled.value = false
+    loadSource(song)
+    audio.addEventListener('loadedmetadata', () => {
+      if (casting.value || currentSong.value?.id !== song.id) return
+      audio.currentTime = position
+      currentTime.value = position
+    }, { once: true })
+    currentTime.value = position
+    if (resume) await play()
+    void triggerReadAheadCache()
+  }
+
+  /** Where playback is right now, on the Cast device or here. */
+  function playbackPosition(): number {
+    return castLink.value ? castLink.value.position() : audioElement.value?.currentTime ?? currentTime.value
   }
 
   function formatTime(seconds: number): string {
@@ -1420,8 +1562,8 @@ export const usePlayerStore = defineStore('player', () => {
       // Always set remaining time in seconds when user selects a timer
       sleepTimerRemaining.value = minutes * 60
       
-      // Only start countdown if music is currently playing
-      if (isPlaying.value) {
+      // Only start countdown if music is currently playing (a Cast device's server counts itself)
+      if (isPlaying.value && !casting.value) {
         startSleepTimerCountdown()
       }
       
@@ -1430,6 +1572,7 @@ export const usePlayerStore = defineStore('player', () => {
       sleepTimerRemaining.value = 0
     }
     
+    castLink.value?.send('sleep', { sleep: sleepTimerRemaining.value })
     // Save the setting and remaining time
     saveSleepTimer()
   }
@@ -1576,7 +1719,7 @@ export const usePlayerStore = defineStore('player', () => {
     songRangeMin.value = min
     songRangeMax.value = max
     saveSongRange()
-    if (currentSong.value) void triggerReadAheadCache()
+    if (currentSong.value) orderChanged()
     console.log(`Song range set: ${min} - ${max}`)
   }
 
@@ -1584,7 +1727,7 @@ export const usePlayerStore = defineStore('player', () => {
     songRangeMin.value = 0
     songRangeMax.value = 0
     saveSongRange()
-    if (currentSong.value) void triggerReadAheadCache()
+    if (currentSong.value) orderChanged()
     console.log('Song range cleared')
   }
 
@@ -1642,6 +1785,7 @@ export const usePlayerStore = defineStore('player', () => {
     currentSong,
     isPlaying,
     partyAudioOwned,
+    casting,
     volume,
     isMuted,
     currentTime,
@@ -1686,6 +1830,11 @@ export const usePlayerStore = defineStore('player', () => {
     // Actions
     initializeAudio,
     setPartyAudioOwnership,
+    castRequest,
+    attachCast,
+    applyCast,
+    detachCast,
+    playbackPosition,
     playSong,
     play,
     pause,

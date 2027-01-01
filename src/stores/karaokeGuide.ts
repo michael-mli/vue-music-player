@@ -83,8 +83,9 @@ export const useKaraokeGuideStore = defineStore('karaokeGuide', () => {
     const state: KaraokeGuideState = {
       song: song ? { id: song.id, title: song.title,
         url: new URL(getMusicUrl(`link.${song.id}.mp3`), window.location.origin).href } : null,
-      position: audio?.currentTime || 0, duration: audio && Number.isFinite(audio.duration) ? audio.duration : 0,
-      playing: !!audio && !player.partyAudioOwned && !player.isTransitioning &&
+      position: player.casting ? player.playbackPosition() : audio?.currentTime || 0,
+      duration: player.casting ? player.duration : audio && Number.isFinite(audio.duration) ? audio.duration : 0,
+      playing: player.casting ? player.isPlaying && !player.partyAudioOwned : !!audio && !player.partyAudioOwned && !player.isTransitioning &&
         !audio.paused && !audio.ended && !audio.seeking && audio.readyState >= 3,
       rate: audio?.playbackRate || 1, sampledAt: clock.serverNow(performance.now()),
       karaoke: player.karaokeMode, canSwitchMode: player.karaokeAvailable && !player.isTransitioning,

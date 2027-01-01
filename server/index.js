@@ -19,6 +19,7 @@ import { createKtvAssets } from './ktv-assets.js'
 import { createKtvMetrics, registerKtvHealthRoute } from './ktv-observability.js'
 import { createDigIngestionWorker } from './dig-ingestion.js'
 import { registerKaraokeGuideRoutes } from './karaoke-guide-routes.js'
+import { registerCastRoutes } from './cast-routes.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 // override:true so a restart always reflects the current .env.server (pm2 may carry a
@@ -173,6 +174,12 @@ registerKaraokeGuideRoutes(app, { authMiddleware, clientIp: requestIp, resolveUs
     return db.prepare('SELECT username FROM users WHERE id = ?').get(claims.sub) || null
   } catch { return null }
 } })
+function isKaraokeSong(songId) {
+  try {
+    const manifest = JSON.parse(fs.readFileSync(karaokeManifestPath, 'utf8'))
+    return Array.isArray(manifest.ids) && manifest.ids.includes(songId)
+  } catch { return false }
+}
 const ktvMetrics = createKtvMetrics()
 const ktvFeatures = ktvFeaturesFromEnv(process.env)
 app.use('/api/ktv', ktvMetrics.middleware)
@@ -214,31 +221,37 @@ const ktvRealtime = registerKtvRoutes(app, {
     syncedRoot: process.env.KTV_SYNCED_DIR || path.join(WEB_ROOT, 'synced'),
     lyricsRoot: process.env.KTV_LYRICS_DIR || path.join(process.env.MUSIC_DIR || path.join(WEB_ROOT, 'data'), 'lyrics'),
   }),
-  isKaraokeSong: (songId) => {
-    try {
-      const manifest = JSON.parse(fs.readFileSync(karaokeManifestPath, 'utf8'))
-      return Array.isArray(manifest.ids) && manifest.ids.includes(songId)
-    } catch { return false }
-  },
+  isKaraokeSong,
 })
 
 registerKtvHealthRoute(app, { db, authMiddleware, requireAdmin, metrics: ktvMetrics, realtime: ktvRealtime })
 
+const digLibrary = createDigLibrary({
+  db,
+  root: process.env.DIG_MUSIC_DIR || path.join(DATA_DIR, 'music'),
+  legacyRoots: [process.env.MUSIC_DIR || path.join(WEB_ROOT, 'data'), WEB_ROOT],
+  countPaths: [
+    path.join(process.env.MUSIC_DIR || path.join(WEB_ROOT, 'data'), 'song_number.txt'),
+    path.join(WEB_ROOT, 'song_number.txt'),
+    path.join(process.env.DIG_MUSIC_DIR || path.join(DATA_DIR, 'music'), 'song_number.txt'),
+  ],
+})
 registerDigRoutes(app, {
   authMiddleware,
   db,
   provider: createDigProvider({ baseUrl: process.env.DIG_SOURCE_URL }),
   onImported: (songId) => queueAutoIngest(songId),
-  library: createDigLibrary({
-    db,
-    root: process.env.DIG_MUSIC_DIR || path.join(DATA_DIR, 'music'),
-    legacyRoots: [process.env.MUSIC_DIR || path.join(WEB_ROOT, 'data'), WEB_ROOT],
-    countPaths: [
-      path.join(process.env.MUSIC_DIR || path.join(WEB_ROOT, 'data'), 'song_number.txt'),
-      path.join(WEB_ROOT, 'song_number.txt'),
-      path.join(process.env.DIG_MUSIC_DIR || path.join(DATA_DIR, 'music'), 'song_number.txt'),
-    ],
-  }),
+  library: digLibrary,
+})
+
+// Cast devices at home. Admins only: guests are anonymous, and this plays music in the house.
+registerCastRoutes(app, {
+  authMiddleware,
+  requireAdmin,
+  networks: process.env.CAST_NETWORKS ?? '192.168.0.0/24',
+  mediaBaseUrl: process.env.CAST_MEDIA_BASE_URL || 'https://music.micstec.com',
+  isKaraokeSong,
+  isImportedSong: (songId) => digLibrary.asset(`link.${songId}.mp3`) !== null,
 })
 
 async function gpuStatus() {

@@ -90,7 +90,7 @@ function setSingingStart(seconds: number) {
 }
 
 function startsNow() {
-  setSingingStart(player.audioElement?.currentTime ?? player.currentTime)
+  setSingingStart(player.playbackPosition())
 }
 
 function changeSingingStart(event: Event) {
