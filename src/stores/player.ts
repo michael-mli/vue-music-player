@@ -688,11 +688,12 @@ export const usePlayerStore = defineStore('player', () => {
       castLink.value.send('volume', { level: volume.value, muted: isMuted.value })
       return
     }
-    if (audioElement.value) {
-      audioElement.value.volume = volume.value
-    }
     if (volume.value > 0) {
       isMuted.value = false
+    }
+    if (audioElement.value) {
+      audioElement.value.volume = volume.value
+      audioElement.value.muted = isMuted.value || recordingDuck
     }
   }
 

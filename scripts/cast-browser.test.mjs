@@ -127,6 +127,32 @@ try {
   const guest = await openTab('guest', { width: 1280, height: 800 })
   check(await evaluate(guest, `!document.querySelector('[data-action="cast"]')`), 'guests get no cast button')
   const desk = await openTab('admin', { width: 1280, height: 800 })
+  // The admin's bar is the fullest one: every action, the cast button and the volume slider.
+  for (const width of [640, 768, 1024, 1280, 1920]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false }, desk)
+    const bar = await evaluate(desk, `(() => {
+      const bar = document.querySelector('[data-player-bar]') || [...document.querySelectorAll('.volume-control')].at(-1).closest('.h-24')
+      const box = element => { const { left, right, top, bottom } = element.getBoundingClientRect(); return { left, right, top, bottom } }
+      const slider = bar.querySelector('.volume-control'), parts = [...bar.querySelectorAll('button'), slider, bar.querySelector('.progress-bar-wrapper')].map(box)
+      const overlaps = parts.some((a, i) => parts.slice(i + 1).some(b => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1))
+      const edge = box(bar), inside = parts.every(a => a.left >= edge.left && a.right <= edge.right && a.top >= edge.top && a.bottom <= edge.bottom)
+      return { slider: slider.getBoundingClientRect().width, overlaps, inside }
+    })()`)
+    check(bar.slider >= 80 && !bar.overlaps && bar.inside, `the player bar fits a ${width}px window, volume slider included (${JSON.stringify(bar)})`)
+  }
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, desk)
+  const slider = await evaluate(desk, `(() => { const { left, top, width, height } = [...document.querySelectorAll('.volume-control')].find(element => element.offsetParent).getBoundingClientRect(); return { left, width, y: top + height / 2 } })()`)
+  const mouse = (type, part, y = slider.y) => cdp('Input.dispatchMouseEvent', { type, x: slider.left + slider.width * part, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 }, desk)
+  const sound = () => evaluate(desk, `(({ volume, muted }) => ({ volume, muted }))(${player}.audioElement)`)
+  await evaluate(desk, `${player}.isMuted || ${player}.toggleMute()`)
+  check((await sound()).muted, 'the page is muted')
+  await mouse('mousePressed', 0.25)
+  check(Math.abs((await sound()).volume - 0.25) < 0.02 && !(await sound()).muted, 'pressing the volume slider sets the volume and ends mute')
+  await mouse('mouseMoved', 0.75, slider.y - 60)
+  check(Math.abs((await sound()).volume - 0.75) < 0.02, 'dragging it changes the volume, also with the pointer off the slider')
+  await mouse('mouseReleased', 0.75, slider.y - 60)
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: slider.left, y: slider.y }, desk)
+  check(Math.abs((await sound()).volume - 0.75) < 0.02, 'and letting go ends the drag')
   await evaluate(desk, `${player}.seek(50)`)
   await evaluate(desk, `${player}.setVolume(0.6)`)
   const first = await songId(desk)

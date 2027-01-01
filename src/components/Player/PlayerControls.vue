@@ -288,17 +288,17 @@
     </div>
   </div>
 
-  <!-- Desktop Layout -->
-  <div class="h-24 shrink-0 bg-light-card dark:bg-spotify-dark border-t border-light-border dark:border-spotify-light hidden sm:flex items-center px-4">
+  <!-- Desktop Layout. The actions keep the width they need (two rows of buttons below lg); the song info gives way. -->
+  <div data-player-bar class="player-bar h-24 shrink-0 bg-light-card dark:bg-spotify-dark border-t border-light-border dark:border-spotify-light hidden sm:grid items-center gap-x-2 lg:gap-x-4 px-4">
     <!-- Current Song Info -->
-    <div class="flex items-center w-80 min-w-0">
+    <div class="flex items-center min-w-0">
       <div v-if="currentSong" class="flex items-center min-w-0 flex-1">
-        <div class="w-14 h-14 bg-light-border dark:bg-spotify-light rounded-md mr-3 overflow-hidden flex-shrink-0">
+        <div class="hidden md:block w-14 h-14 bg-light-border dark:bg-spotify-light rounded-md mr-3 overflow-hidden flex-shrink-0">
           <SongCover :song-id="currentSong.id" :alt="currentSong.title" />
         </div>
         <div class="flex-1 min-w-0">
-          <p class="text-sm font-medium text-light-text-primary dark:text-white break-words">{{ currentSong.title }} (#{{ currentSong.id }})</p>
-          <p class="text-xs text-light-text-secondary dark:text-gray-400 break-words">{{ cast.device ? $t('cast.playingOn', { device: cast.device.name }) : $t('player.currentlyPlaying') }} • {{ formattedTotalPlaytime }} • {{ $t('player.sessionTime') }} {{ formattedSessionPlaytime }}</p>
+          <p class="text-sm font-medium text-light-text-primary dark:text-white break-words line-clamp-2" :title="currentSong.title">{{ currentSong.title }} (#{{ currentSong.id }})</p>
+          <p class="text-xs text-light-text-secondary dark:text-gray-400 break-words line-clamp-2">{{ cast.device ? $t('cast.playingOn', { device: cast.device.name }) : $t('player.currentlyPlaying') }} • {{ formattedTotalPlaytime }} • {{ $t('player.sessionTime') }} {{ formattedSessionPlaytime }}</p>
         </div>
         <button 
           @click="toggleFavorite"
@@ -316,9 +316,9 @@
     </div>
     
     <!-- Player Controls -->
-    <div class="flex-1 flex flex-col items-center px-4">
+    <div class="flex flex-col items-center min-w-0">
       <!-- Control Buttons -->
-      <div class="flex items-center space-x-4 mb-2">
+      <div class="flex items-center space-x-1 md:space-x-4 mb-2">
         <button 
           @click="toggleShuffle"
           :class="[
@@ -388,13 +388,13 @@
     </div>
     
     <!-- Volume Controls & Actions -->
-    <div class="flex items-center w-80 justify-end">
+    <div class="flex flex-wrap lg:flex-nowrap items-center justify-end 2xl:gap-x-2">
       <!-- Karaoke (instrumental) toggle -->
       <button
         @click="toggleKaraoke"
         :disabled="!karaokeAvailable"
         :class="[
-          'p-2 rounded-full transition-colors duration-200 mr-2',
+          'p-2 rounded-full transition-colors duration-200',
           karaokeMode && karaokeAvailable ? 'text-spotify-green' : 'text-gray-400 hover:text-white',
           !karaokeAvailable ? 'opacity-40 cursor-not-allowed' : ''
         ]"
@@ -406,7 +406,7 @@
       <!-- Always visible lyrics button -->
       <button
         @click="$emit('toggle-lyrics')"
-        class="p-2 rounded-full text-gray-400 hover:text-white transition-colors duration-200 mr-2"
+        class="p-2 rounded-full text-gray-400 hover:text-white transition-colors duration-200"
         :title="$t('player.toggleLyrics')"
       >
         <DocumentTextIcon class="w-5 h-5" />
@@ -415,7 +415,7 @@
       <!-- Add to playlist button -->
       <button 
         @click="openAddToPlaylistModal"
-        class="p-2 rounded-full text-gray-400 hover:text-white transition-colors duration-200 mr-2"
+        class="p-2 rounded-full text-gray-400 hover:text-white transition-colors duration-200"
         :title="$t('playlist.addToPlaylist')"
         :disabled="!currentSong"
       >
@@ -425,7 +425,7 @@
       <!-- Share song button -->
       <button 
         @click="shareSong"
-        class="p-2 rounded-full text-gray-400 hover:text-white transition-colors duration-200 mr-2"
+        class="p-2 rounded-full text-gray-400 hover:text-white transition-colors duration-200"
         title="Share Song"
         :disabled="!currentSong"
       >
@@ -433,7 +433,7 @@
       </button>
       
       <!-- Sleep Timer (Desktop) -->
-      <div class="relative mr-2 sleep-timer-container">
+      <div class="relative sleep-timer-container">
         <button 
           @click="showSleepTimerMenu = !showSleepTimerMenu"
           :class="[
@@ -505,7 +505,7 @@
       </div>
       
       <!-- Song Range Filter (Desktop) -->
-      <div class="relative mr-2 song-range-container">
+      <div class="relative song-range-container">
         <button
           @click="showSongRangeMenu = !showSongRangeMenu"
           :class="[
@@ -564,7 +564,7 @@
       <button
         @click="$emit('toggle-visualizer')"
         :disabled="playerStore.casting"
-        class="p-2 rounded-full text-gray-400 hover:text-white transition-colors duration-200 mr-2 disabled:opacity-40"
+        class="p-2 rounded-full text-gray-400 hover:text-white transition-colors duration-200 disabled:opacity-40"
         :title="$t('visualizer.toggle')"
       >
         <SparklesIcon class="w-5 h-5" />
@@ -575,7 +575,7 @@
         v-if="wakeLock.supported.value"
         @click="wakeLock.toggle()"
         :class="[
-          'p-2 rounded-full transition-colors duration-200 mr-2',
+          'p-2 rounded-full transition-colors duration-200',
           wakeLock.active.value ? 'text-spotify-green' : 'text-gray-400 hover:text-white'
         ]"
         :title="wakeLock.enabled.value ? $t('player.keepAwakeOn') : $t('player.keepAwakeOff')"
@@ -583,22 +583,24 @@
         <LightBulbIcon class="w-5 h-5" />
       </button>
 
-      <button
-        @click="toggleMute"
-        class="p-2 rounded-full text-gray-400 hover:text-white transition-colors duration-200 mr-2"
-        :title="isMuted ? $t('player.unmute') : $t('player.mute')"
-      >
-        <SpeakerXMarkIcon v-if="isMuted" class="w-5 h-5" />
-        <SpeakerWaveIcon v-else-if="volume > 0.5" class="w-5 h-5" />
-        <Bars2Icon v-else class="w-5 h-5" />
-      </button>
+      <div class="flex items-center shrink-0">
+        <button
+          @click="toggleMute"
+          class="p-2 rounded-full text-gray-400 hover:text-white transition-colors duration-200"
+          :title="isMuted ? $t('player.unmute') : $t('player.mute')"
+        >
+          <SpeakerXMarkIcon v-if="isMuted" class="w-5 h-5" />
+          <SpeakerWaveIcon v-else-if="volume > 0.5" class="w-5 h-5" />
+          <Bars2Icon v-else class="w-5 h-5" />
+        </button>
       
-      <div class="w-24">
-        <VolumeControl
-          :volume="volume"
-          :muted="isMuted"
-          @volume-change="setVolume"
-        />
+        <div class="w-24 ml-2">
+          <VolumeControl
+            :volume="volume"
+            :muted="isMuted"
+            @volume-change="setVolume"
+          />
+        </div>
       </div>
     </div>
 
@@ -793,3 +795,11 @@ onUnmounted(() => {
   document.removeEventListener('click', handleClickOutside)
 })
 </script>
+
+<style scoped>
+.player-bar { grid-template-columns: minmax(0, 1fr) 12rem 13.5rem; }
+@media (min-width: 768px) { .player-bar { grid-template-columns: minmax(0, 1fr) 15.5rem 13.5rem; } }
+@media (min-width: 1024px) {
+  .player-bar { grid-template-columns: minmax(0, 1fr) clamp(15.5rem, 62vw - 22rem, 28rem) minmax(max-content, 1fr); }
+}
+</style>
