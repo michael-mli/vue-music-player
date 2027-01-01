@@ -1,5 +1,5 @@
 <template>
-  <!-- Remote cast (admins only): play on a Cast device at home, controlled from here. -->
+  <!-- Play on a Cast device: one at home through the server (admins), or one near this browser through Chrome. -->
   <div v-if="cast.available" ref="root" class="cast-control" :class="compact ? '' : 'relative'">
     <button
       type="button"
@@ -28,7 +28,7 @@
     <div v-if="open" :class="[panel, 'py-1']" role="menu">
       <div class="flex items-center justify-between px-4 py-2">
         <h4 class="text-sm font-medium text-light-text-primary dark:text-white">{{ $t('cast.title') }}</h4>
-        <button type="button" class="p-1 text-gray-400 hover:text-white disabled:opacity-50" :disabled="cast.searching"
+        <button v-if="cast.remote" type="button" class="p-1 text-gray-400 hover:text-white disabled:opacity-50" :disabled="cast.searching"
           :title="$t('cast.search')" :aria-label="$t('cast.search')" @click="cast.loadDevices(true)">
           <ArrowPathIcon :class="['w-4 h-4', cast.searching ? 'animate-spin' : '']" />
         </button>
@@ -52,9 +52,17 @@
           </span>
         </span>
       </button>
-      <p v-if="!cast.devices.length" class="px-4 py-2 text-xs text-gray-400">
+      <p v-if="cast.remote && !cast.devices.length" class="px-4 py-2 text-xs text-gray-400">
         {{ $t(cast.searching || !cast.searched ? 'cast.searching' : 'cast.none') }}
       </p>
+      <button v-if="cast.chromeReady" type="button" role="menuitem" data-cast-device="chrome" :class="item"
+        :disabled="!!cast.connecting || !player.currentSong" @click="choose(cast.chrome)">
+        <SignalIcon class="w-5 h-5 shrink-0" :class="chosen(cast.chrome) ? 'text-spotify-green' : ''" />
+        <span class="min-w-0 flex-1">
+          <span class="block truncate" :class="chosen(cast.chrome) ? 'text-spotify-green' : ''">{{ chosen(cast.chrome) ? cast.device?.name : $t('cast.chrome') }}</span>
+          <span v-if="!chosen(cast.chrome)" class="block text-xs text-gray-400">{{ $t(cast.connecting === cast.chrome.id ? 'cast.connecting' : 'cast.chromeHint') }}</span>
+        </span>
+      </button>
 
       <label v-if="cast.view?.volume && !cast.view.volume.fixed" class="flex items-center gap-3 px-4 py-2 text-gray-400">
         <SpeakerWaveIcon class="w-5 h-5 shrink-0" />
@@ -71,7 +79,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ArrowPathIcon, DevicePhoneMobileIcon, SpeakerWaveIcon, TvIcon } from '@heroicons/vue/24/outline'
+import { ArrowPathIcon, DevicePhoneMobileIcon, SignalIcon, SpeakerWaveIcon, TvIcon } from '@heroicons/vue/24/outline'
 import { useCastStore } from '@/stores/cast'
 import { usePlayerStore } from '@/stores/player'
 import type { CastDevice } from '@/types'
@@ -93,6 +101,8 @@ const chosen = (target: CastDevice) => cast.device?.id === target.id
 const playing = (target: CastDevice) => target.playing && ['loading', 'playing', 'paused', 'buffering'].includes(target.playing.state) ? target.playing.song.title : ''
 
 function toggle() {
+  // With Chrome's list as the only choice, go straight to it.
+  if (!cast.remote && !cast.device && !open.value) return void choose(cast.chrome)
   open.value = !open.value
   if (open.value) void cast.loadDevices()
 }
@@ -113,6 +123,6 @@ function closeOutside(event: Event) {
   if (!root.value?.contains(event.target as Node)) open.value = false
 }
 function closeOnEscape(event: KeyboardEvent) { if (event.key === 'Escape') open.value = false }
-onMounted(() => { document.addEventListener('click', closeOutside); document.addEventListener('keydown', closeOnEscape) })
+onMounted(() => { void cast.prepare(); document.addEventListener('click', closeOutside); document.addEventListener('keydown', closeOnEscape) })
 onUnmounted(() => { document.removeEventListener('click', closeOutside); document.removeEventListener('keydown', closeOnEscape) })
 </script>

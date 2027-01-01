@@ -474,7 +474,11 @@
     "failed": "{device} 无法播放这些歌曲。",
     "ended": "已结束在 {device} 上的投放。",
     "finished": "{device} 已播完最后一首歌。",
-    "slept": "睡眠定时器到时，{device} 已停止播放。"
+    "slept": "睡眠定时器到时，{device} 已停止播放。",
+    "chrome": "附近的设备",
+    "chromeHint": "在 Chrome 的投放列表中选择",
+    "chromeFailed": "Chrome 无法连接到设备。",
+    "moved": "{device} 现在由另一个标签页控制。"
   },
   "library": {
     "songs": "歌曲",

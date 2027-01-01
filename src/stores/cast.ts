@@ -1,8 +1,12 @@
-// Remote cast: the server plays on a Cast device at home and this page is its remote, from any
-// browser on any network. The player store sends its controls here while attached.
+// Casting, in two ways. Remote cast (admins): the server plays on a Cast device at home and this page
+// is its remote, from any browser on any network. Chrome's own Cast (everyone, in Chrome): a device
+// on the network this browser is on. The player store sends its controls here while attached.
 import { computed, ref, shallowRef, watch } from 'vue'
 import { defineStore } from 'pinia'
+import config, { getInstrumentalUrl, getMusicUrl, getPosterUrl } from '@/config'
 import { castService } from '@/services/castService'
+import { createChromeCast } from '@/services/chromeCast'
+import { karaokeService } from '@/services/karaokeService'
 import { useAuthStore } from '@/stores/auth'
 import { usePlayerStore } from '@/stores/player'
 import { useSongsStore } from '@/stores/songs'
@@ -10,6 +14,8 @@ import { createCastQueue } from '@/utils/castQueue'
 import type { CastDevice, CastLink, CastView, Song } from '@/types'
 
 const DEVICE_KEY = 'music-cast-device' // survives a reload: the music plays on without this page
+/** Stands for whichever device the user picks in Chrome's list. */
+const CHROME: CastDevice = { id: 'chrome', name: '', model: '', video: false, playing: null }
 const LIVE = ['loading', 'playing', 'paused', 'buffering']
 const isLive = (view: CastView) => LIVE.includes(view.state)
 
@@ -23,11 +29,24 @@ export const useCastStore = defineStore('cast', () => {
   const connecting = ref('') // id of the device being started
   const view = shallowRef<CastView | null>(null)
   const notice = ref<{ key: string; name: string } | null>(null)
-  const available = computed(() => auth.isAdmin)
+  const remote = computed(() => auth.isAdmin)
+  const chromeReady = ref(false) // this browser can cast by itself
+  const available = computed(() => remote.value || chromeReady.value)
 
   let anchor = { time: 0, at: 0, running: false } // the device's position, and when it was there
   let pollTimer: number | undefined, clockTimer: number | undefined, noticeTimer: number | undefined
   let polling = false
+
+  const mediaUrl = (path: string) => new URL(path, config.castMediaBaseUrl || window.location.origin).href
+  const chromeCast = createChromeCast({
+    describe: ({ id }, karaoke) => ({
+      url: mediaUrl(karaoke && karaokeService.isAvailable(id) ? getInstrumentalUrl(id) : getMusicUrl(`link.${id}.mp3`)),
+      poster: mediaUrl(getPosterUrl(id)),
+    }),
+    changed: () => { if (device.value?.id === CHROME.id) void poll() },
+    started: () => { void castTo(CHROME) },
+  })
+  const serviceOf = ({ id }: { id: string }) => id === CHROME.id ? chromeCast : castService
 
   function tell(key: string, name = device.value?.name || '') {
     notice.value = { key, name }
@@ -62,7 +81,7 @@ export const useCastStore = defineStore('cast', () => {
   function settle(next: CastView | null, sentAt: number) {
     if (!device.value) return
     if (next && isLive(next)) return apply(next, sentAt)
-    const key = next?.state === 'failed' ? 'failed' : next?.reason === 'sleep' ? 'slept' : next?.reason === 'finished' ? 'finished' : 'ended'
+    const key = next?.state === 'failed' ? 'failed' : ({ sleep: 'slept', finished: 'finished', moved: 'moved' } as Record<string, string>)[next?.reason || ''] || 'ended'
     if (next?.reason !== 'stopped') tell(key)
     // After its last song a cast is over, not at that song's last second.
     leave({ slept: next?.reason === 'sleep', ...(key === 'finished' ? { at: 0 } : {}) })
@@ -83,7 +102,7 @@ export const useCastStore = defineStore('cast', () => {
     polling = true
     const sentAt = performance.now(), revision = queue.revision()
     try {
-      const { data } = await castService.view(current.id)
+      const { data } = await serviceOf(current).view(current.id)
       // A command sent meanwhile makes this answer old news.
       if (device.value === current && !queue.busy() && queue.revision() === revision) settle(data, sentAt)
     } catch (error) {
@@ -95,14 +114,17 @@ export const useCastStore = defineStore('cast', () => {
   }
 
   const refused = (error: unknown) => [401, 403].includes((error as { response?: { status?: number } }).response?.status || 0)
-  const codeOf = (error: unknown) => (error as { response?: { data?: { code?: string } } }).response?.data?.code
+  const codeOf = (error: unknown) => {
+    const { response, code } = error as { response?: { data?: { code?: string } }; code?: string }
+    return response?.data?.code ?? code
+  }
 
   const queue = createCastQueue(async (action, body) => {
     const current = device.value
     if (!current) return
     const sentAt = performance.now()
     try {
-      const { data } = await castService.send(current.id, action, body)
+      const { data } = await serviceOf(current).send(current.id, action, body)
       if (device.value === current && !queue.waiting()) settle(data, sentAt)
     } catch (error) {
       if (device.value !== current) return
@@ -141,6 +163,7 @@ export const useCastStore = defineStore('cast', () => {
     window.clearTimeout(pollTimer); window.clearInterval(clockTimer)
     if (device.value && view.value) player.currentTime = at ?? position()
     queue.clear()
+    if (device.value?.id === CHROME.id) chromeCast.release()
     device.value = null
     view.value = null
     localStorage.removeItem(DEVICE_KEY)
@@ -148,7 +171,7 @@ export const useCastStore = defineStore('cast', () => {
   }
 
   async function loadDevices(refresh = false) {
-    if (!available.value) return
+    if (!remote.value) return
     searching.value = true
     try {
       devices.value = (await castService.devices(refresh)).data
@@ -162,24 +185,31 @@ export const useCastStore = defineStore('cast', () => {
     if (connecting.value || target.id === device.value?.id) return
     notice.value = null
     const wasPlaying = player.isPlaying
+    // Chrome may pick the very device the server plays on, so the server lets go of it first.
+    if (device.value && target.id === CHROME.id) await stop({ resume: true })
     const before = device.value
     connecting.value = target.id
     try {
+      if (target.id === CHROME.id) target = { ...target, ...await chromeCast.connect() }
       if (target.playing && isLive(target.playing)) {
-        if (before) await castService.send(before.id, 'stop').catch(() => {})
+        if (before) await serviceOf(before).send(before.id, 'stop').catch(() => {})
         return join(target, target.playing)
       }
       if (before) player.currentTime = position()
       const request = player.castRequest()
       if (!request) return
-      if (before) { await castService.send(before.id, 'stop').catch(() => {}); queue.clear() }
+      if (before) { await serviceOf(before).send(before.id, 'stop').catch(() => {}); queue.clear() }
       attach(target)
       const sentAt = performance.now()
-      const { data } = await castService.send(target.id, 'play', request)
+      const { data } = await serviceOf(target).send(target.id, 'play', request)
       if (device.value?.id === target.id) { settle(data, sentAt); schedule() }
     } catch (error) {
+      const code = codeOf(error)
+      if (code === 'cancel') return // closed Chrome's list without picking
+      if (code === 'no_session') return tell('chromeFailed', '')
       if (device.value?.id !== target.id) return
-      tell(codeOf(error) === 'unreachable' ? 'unreachable' : 'startFailed')
+      tell(code === 'unreachable' ? 'unreachable' : 'startFailed')
+      if (target.id === CHROME.id) void chromeCast.send(target.id, 'stop')
       connecting.value = ''
       await leave({ resume: wasPlaying })
     } finally { connecting.value = '' }
@@ -198,14 +228,24 @@ export const useCastStore = defineStore('cast', () => {
     const current = device.value
     if (!current) return
     const playing = player.isPlaying
-    void castService.send(current.id, 'stop').catch(() => { tell('commandFailed', current.name) })
+    void serviceOf(current).send(current.id, 'stop').catch(() => { tell('commandFailed', current.name) })
     await leave({ resume: resume && playing })
   }
+
+  /** Find out whether this browser can cast by itself. */
+  async function prepare() { chromeReady.value = await chromeCast.load() }
 
   /** After a reload: control the device again if it still plays. Returns whether it does. */
   async function restore() {
     const id = localStorage.getItem(DEVICE_KEY)
-    if (!id || device.value || !available.value) return false
+    if (!id || device.value) return false
+    if (id === CHROME.id) {
+      const found = await chromeCast.resume()
+      if (found?.playing) join({ id, name: found.name }, found.playing)
+      else localStorage.removeItem(DEVICE_KEY)
+      return !!found?.playing
+    }
+    if (!remote.value) return false
     await loadDevices()
     const target = devices.value.find(item => item.id === id)
     if (!target?.playing || !isLive(target.playing)) { localStorage.removeItem(DEVICE_KEY); return false }
@@ -215,7 +255,7 @@ export const useCastStore = defineStore('cast', () => {
 
   document.addEventListener('visibilitychange', () => { if (device.value && !document.hidden) void poll() })
   // Signed out: the controls no longer work, so stop showing them. The music at home goes on.
-  watch(available, allowed => { if (!allowed && device.value) void leave() })
+  watch(remote, allowed => { if (!allowed && device.value && device.value.id !== CHROME.id) void leave() })
 
-  return { available, devices, searching, searched, device, connecting, view, notice, loadDevices, castTo, stop, restore }
+  return { available, remote, chromeReady, chrome: CHROME, prepare, devices, searching, searched, device, connecting, view, notice, loadDevices, castTo, stop, restore }
 })

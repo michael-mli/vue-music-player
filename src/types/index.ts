@@ -133,7 +133,7 @@ export interface CastDevice {
   playing: CastView | null
 }
 
-/** What the server plays on a Cast device (server/cast-player.js). */
+/** What plays on a Cast device: server/cast-player.js for remote cast, services/chromeCast.ts for Chrome's own. */
 export interface CastView {
   song: { id: number; title: string }
   state: 'loading' | 'playing' | 'paused' | 'buffering' | 'ended' | 'failed' | 'lost'

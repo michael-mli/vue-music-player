@@ -1,4 +1,5 @@
-// Remote cast in a real browser: the built app, the real /api/cast routes and player, fake devices.
+// Casting in a real browser: the built app, the real /api/cast routes and player, fake devices, and a
+// stand-in for Google's SDK (chrome-cast-fake-sdk.mjs) where a tab casts through Chrome.
 // Requires a production build (CAST_TEST_DIST, default dist), Chrome and ffmpeg. Touches no real device.
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
@@ -12,6 +13,7 @@ import WebSocket from '../server/node_modules/ws/wrapper.mjs'
 import { registerCastRoutes } from '../server/cast-routes.js'
 import { CastPlayer } from '../server/cast-player.js'
 import { FakeDevice } from '../server/cast-fake-device.js'
+import { installFakeCast } from './chrome-cast-fake-sdk.mjs'
 
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cast-browser-'))
 const shots = process.env.CAST_TEST_SHOTS
@@ -74,6 +76,7 @@ try {
     guest: { id: 2, username: 'Guest', name: 'Guest', role: 'user', kind: 'guest' },
   }
   const who = req => users[(req.headers.authorization || '').replace('Bearer ', '')]
+  let guestAsked = 0
   cast = registerCastRoutes(app, {
     authMiddleware: (req, res, next) => (who(req) ? next() : res.sendStatus(401)),
     requireAdmin: (req, res, next) => (who(req).role === 'admin' ? next() : res.sendStatus(403)),
@@ -82,6 +85,7 @@ try {
     createPlayer: (device, options) => new CastPlayer(device, { ...options, log: () => {}, timing: { tick: 200, poll: 300 },
       connect: device.id === 'tv' ? tv.connect : async () => { throw new Error('unreachable') } }),
   })
+  app.use('/api/cast', (req, _res, next) => { if (who(req)?.kind === 'guest') guestAsked++; next() })
   app.get('/api/auth/me', (req, res) => (who(req) ? res.json({ success: true, data: who(req) }) : res.sendStatus(401)))
   app.get('/api/categories', (_req, res) => res.json({ success: true, data: { categories: [], assignments: [], lockedSongIds: [] } }))
   app.get('/api/*', (_req, res) => res.json({ success: true, data: [] }))
@@ -108,14 +112,18 @@ try {
     if (message.id) {
       const task = pending.get(message.id); pending.delete(message.id)
       message.error ? task?.reject(new Error(message.error.message)) : task?.resolve(message.result)
+    } else if (message.method === 'Fetch.requestPaused') {
+      void cdp('Fetch.fulfillRequest', { requestId: message.params.requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'text/javascript' }],
+        body: Buffer.from(`(${installFakeCast})(window, localStorage)`).toString('base64') }, message.sessionId)
     } else if (message.method === 'Runtime.exceptionThrown') errors.push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text)
   })
-  async function openTab(token, { width, height, mobile = false, language = 'en' }) {
+  async function openTab(token, { width, height, mobile = false, language = 'en', chromeCast = false }) {
     const { browserContextId } = await cdp('Target.createBrowserContext')
     const { targetId } = await cdp('Target.createTarget', { url: 'about:blank', browserContextId })
     const { sessionId } = await cdp('Target.attachToTarget', { targetId, flatten: true })
     await cdp('Page.enable', {}, sessionId); await cdp('Runtime.enable', {}, sessionId)
-    await cdp('Network.enable', {}, sessionId); await cdp('Network.setBlockedURLs', { urls: ['*://lrclib.net/*'] }, sessionId)
+    await cdp('Network.enable', {}, sessionId); await cdp('Network.setBlockedURLs', { urls: ['*://lrclib.net/*', ...(chromeCast ? [] : ['*://www.gstatic.com/*'])] }, sessionId)
+    if (chromeCast) await cdp('Fetch.enable', { patterns: [{ urlPattern: '*://www.gstatic.com/cv/js/sender/*' }] }, sessionId)
     await cdp('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId)
     await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile }, sessionId)
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('language', '${language}'); localStorage.setItem('auth_token', '${token}')` }, sessionId)
@@ -125,7 +133,7 @@ try {
   }
 
   const guest = await openTab('guest', { width: 1280, height: 800 })
-  check(await evaluate(guest, `!document.querySelector('[data-action="cast"]')`), 'guests get no cast button')
+  check(await evaluate(guest, `!document.querySelector('[data-action="cast"]')`), 'guests get no cast button where the browser cannot cast by itself')
   const desk = await openTab('admin', { width: 1280, height: 800 })
   // The admin's bar is the fullest one: every action, the cast button and the volume slider.
   for (const width of [640, 768, 1024, 1280, 1920]) {
@@ -258,6 +266,55 @@ try {
   tv.finish()
   await poll(() => evaluate(desk, `!${castStore}.device && document.body.innerText.includes('played the last song')`), 'finished')
   check(await evaluate(desk, `${player}.currentTime`) === 0, 'after the last song, the page is ready to play it from its start')
+
+  // ─── Chrome's own Cast, for everyone ───
+  const near = await openTab('guest', { width: 1280, height: 800, chromeCast: true })
+  const tvHere = expression => evaluate(near, `(({ device, songs }) => (${expression}))(window.fakeCast)`)
+  const nearId = () => songId(near)
+  await poll(() => evaluate(near, `!!(${shown})`), 'guest cast button')
+  check(true, 'a guest in Chrome gets the cast button')
+  await evaluate(near, `window.fakeCast.pick = null`)
+  await openMenu(near); await new Promise(resolve => setTimeout(resolve, 400))
+  check(!await localPaused(near) && await evaluate(near, `!${castStore}.device && !${castStore}.notice && !${castStore}.connecting`), 'closing Chrome\'s list without a choice changes nothing')
+  await evaluate(near, `window.fakeCast.pick = 'Kitchen TV'; ${player}.shuffle = false; ${player}.seek(50)`)
+  const nearSong = await nearId()
+  await openMenu(near)
+  await poll(() => evaluate(near, `${castStore}.view?.state === 'playing'`), 'Chrome cast start')
+  const taken = await tvHere('device.loads[0]')
+  check(taken.url === `https://music.micstec.com/data/link.${nearSong}.mp3` && taken.currentTime >= 50 && taken.currentTime < 55, 'the picked device takes over the song where the page was')
+  check(await localPaused(near) && await evaluate(near, `document.body.innerText.includes('Playing on Kitchen TV')`), 'the page falls silent and names the device')
+  await evaluate(near, `${player}.togglePlay()`)
+  await poll(() => tvHere(`device.state === 'PAUSED'`), 'pause')
+  await evaluate(near, `${player}.togglePlay()`); await evaluate(near, `${player}.seek(120)`)
+  await poll(() => tvHere(`device.state === 'PLAYING' && device.time >= 120`), 'resume and seek')
+  check(Math.abs(await evaluate(near, `${player}.playbackPosition()`) - 120) < 3, 'pause, resume and seek reach the device')
+  const following = await tvHere('songs()[device.at + 1]')
+  await evaluate(near, `window.fakeCast.finish()`)
+  await poll(async () => await nearId() === following, 'next song')
+  check(await evaluate(near, `${player}.isPlaying`), 'the page follows the device to the next song')
+  await cdp('Page.navigate', { url: origin + '/' }, near)
+  await poll(() => evaluate(near, `!!document.querySelector('#app')?.__vue_app__ && ${castStore}?.view?.state === 'playing'`), 'found again')
+  check(await nearId() === following && await localPaused(near) && await tvHere('device.loads.length') === 1, 'a reloaded page finds its cast and does not disturb it')
+  await openMenu(near)
+  check(await evaluate(near, `[...document.querySelectorAll('[role=menuitem]')].filter(item => item.offsetParent).map(item => item.dataset.castDevice || 'here').join()`) === 'here,chrome', 'a guest\'s menu has no devices at home')
+  await shoot(near, 'chrome-guest-menu')
+  await evaluate(near, `[...document.querySelectorAll('[role=menuitem]')].find(item => item.offsetParent && item.textContent.includes('This device')).click()`)
+  await poll(async () => await tvHere('device.session === null') && !await localPaused(near), 'back to the page')
+  check(await nearId() === following, 'the music comes back to the page')
+  check(guestAsked === 0, 'a guest never asks the server to cast')
+
+  const both = await openTab('admin', { width: 375, height: 760, mobile: true, language: 'zh', chromeCast: true })
+  await poll(() => evaluate(both, `${castStore}.chromeReady && !!(${shown})`), 'admin button')
+  await openMenu(both); await poll(() => evaluate(both, `!!${pick('Test TV')} && !!${pick('chrome')}`), 'both kinds')
+  check(await evaluate(both, `${pick('chrome')}.innerText.includes('附近的设备')`), 'an admin chooses between the devices at home and Chrome\'s list')
+  await shoot(both, 'chrome-admin-phone')
+  await evaluate(both, `${pick('Test TV')}.click()`); await poll(() => evaluate(both, `${castStore}.view?.state === 'playing'`), 'remote cast')
+  await openMenu(both); await evaluate(both, `${pick('chrome')}.click()`)
+  await poll(() => evaluate(both, `${castStore}.device?.id === 'chrome' && ${castStore}.view?.state === 'playing'`), 'moved to Chrome')
+  check(!tv.app && await localPaused(both), 'moving from the server\'s cast to Chrome\'s leaves one device playing')
+  await openMenu(both); await poll(() => evaluate(both, `!!${pick('Test TV')} && !${pick('Test TV')}.disabled`), 'menu'); await evaluate(both, `${pick('Test TV')}.click()`)
+  await poll(() => evaluate(both, `${castStore}.device?.id === 'tv' && ${castStore}.view?.state === 'playing'`), 'moved back')
+  check(await evaluate(both, `window.fakeCast.device.session === null`) && await localPaused(both), 'and so does moving back')
   assert.deepEqual(errors, [], 'no page errors')
   console.log(`${passed} checks passed`)
 } finally {

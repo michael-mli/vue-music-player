@@ -17,6 +17,7 @@ export interface AppConfig {
   // Karaoke
   karaokeEnabled: boolean
   karaokeBaseUrl: string
+  castMediaBaseUrl: string
   lrclibBaseUrl: string
   // Fall back to the LRCLIB API when a song isn't in the server .lrc cache.
   lrclibFallback: boolean
@@ -56,6 +57,8 @@ const defaultConfig: AppConfig = {
   // Where instrumentals + manifest live. Empty = co-located with the music files
   // (musicBaseUrl). Override (e.g. "/karaoke") when the music dir is read-only.
   karaokeBaseUrl: '',
+  // Public site a Cast device fetches songs from. Empty = this page's own address.
+  castMediaBaseUrl: '',
   lrclibBaseUrl: 'https://lrclib.net',
   lrclibFallback: true,
   // Server-side .lrc cache (link.{id}.lrc). Served from a writable path.
@@ -85,6 +88,7 @@ const config: AppConfig = {
   musicBaseUrl: import.meta.env.VITE_MUSIC_BASE_URL || defaultConfig.musicBaseUrl,
   lyricsBaseUrl: import.meta.env.VITE_LYRICS_BASE_URL || defaultConfig.lyricsBaseUrl,
   posterBaseUrl: import.meta.env.VITE_POSTER_BASE_URL || defaultConfig.posterBaseUrl,
+  castMediaBaseUrl: import.meta.env.VITE_CAST_MEDIA_BASE_URL || defaultConfig.castMediaBaseUrl,
   appTitle: import.meta.env.VITE_APP_TITLE || defaultConfig.appTitle,
   enableMockData: import.meta.env.VITE_ENABLE_MOCK_DATA === 'true',
   karaokeEnabled: import.meta.env.VITE_KARAOKE_ENABLED !== 'false',

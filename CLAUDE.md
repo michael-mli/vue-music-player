@@ -54,7 +54,15 @@ Plays on the Cast devices at home from any browser; the server is the Cast sende
 - Client: `stores/cast.ts` (devices, polling, commands through `utils/castQueue.ts`), `components/Player/CastButton.vue`. While attached, `stores/player.ts` sends its controls to `castLink` and its audio element stays silent: any new code that plays or reads `audioElement` must respect `player.casting` (use `player.playbackPosition()`).
 - `.env.server`: `CAST_NETWORKS` (default `192.168.0.0/24`, empty turns casting off), `CAST_MEDIA_BASE_URL` (default `https://music.micstec.com`; the device fetches songs from here).
 - Restarting `karaoke-auth` ends a cast. Journal: `pm2 logs karaoke-auth | grep '\[cast\]'`.
-- Tests: `npm run test:cast`, `npm run test:cast:browser` (built app, fake devices).
+- Tests: `npm run test:cast`, `npm run test:cast:browser` (built app, fake devices; also covers Chrome's Cast below).
+
+### Chrome's Own Cast (everyone, in Chrome on a computer or Android)
+For devices on the network the browser is on; Google's sender SDK, no server part. Same button, store and player hooks as remote cast: `stores/cast.ts` sends device id `chrome` to `services/chromeCast.ts` instead of `castService`, and both answer with a `CastView`.
+- The device holds a queue of up to 30 songs ahead (fewer with a sleep timer, so it ends about then), refilled while a page is open. It plays on with the page closed, until that queue ends.
+- The device reports only the songs next to the current one, so the order is kept in localStorage `music-chrome-cast`; a reopened page picks the cast up from there. One tab at a time controls it (Web Lock of the same name).
+- It never answers a request about a queue entry it does not have: every request needs a time limit.
+- `VITE_CAST_MEDIA_BASE_URL`: the public site devices fetch songs from (empty = the page's own address).
+- `scripts/chrome-cast-fake-sdk.mjs` copies what a real Chromecast did; change it only after trying the real thing.
 
 ### Configuration System
 Environment-based configuration in `src/config/index.ts`:

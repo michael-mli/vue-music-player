@@ -474,7 +474,11 @@
     "failed": "{device} could not play the songs.",
     "ended": "Casting to {device} ended.",
     "finished": "{device} played the last song.",
-    "slept": "Sleep timer: {device} stopped."
+    "slept": "Sleep timer: {device} stopped.",
+    "chrome": "Devices near you",
+    "chromeHint": "Choose in Chrome’s Cast list",
+    "chromeFailed": "Chrome could not connect to a device.",
+    "moved": "Another tab controls {device} now."
   },
   "library": {
     "songs": "Songs",
