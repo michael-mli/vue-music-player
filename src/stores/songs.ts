@@ -228,10 +228,12 @@ export const useSongsStore = defineStore('songs', () => {
     // Server-built titles → title cache, so fetchUncachedTitles has (almost) nothing
     // left to derive from lyrics files and first launch skips the slow title build.
     const titleSeed = new Map<number, string>()
+    const corrected = new Set<number>()
     for (const [id, m] of meta) {
       if (m.title) titleSeed.set(id, m.title)
+      if (m.source === 'manual') corrected.add(id)
     }
-    songService.seedTitleCache(titleSeed)
+    songService.seedTitleCache(titleSeed, corrected)
 
     return catalog.map(song => {
       const m = meta.get(song.id)
@@ -244,7 +246,7 @@ export const useSongsStore = defineStore('songs', () => {
         genre: m.genre || song.genre,
         language: m.language || song.language,
         duration: song.duration || m.duration || 0,
-        title: (refresh || song.title.startsWith('Song ')) && m.title ? m.title : song.title
+        title: (refresh || corrected.has(song.id) || song.title.startsWith('Song ')) && m.title ? m.title : song.title
       }
     })
   }

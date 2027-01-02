@@ -33,18 +33,19 @@ export const songService = {
 
   // Seed the title cache from the server-built metadata index so first-time clients get
   // every title from one fetch instead of deriving them lyrics-file by lyrics-file.
-  // Existing cache entries win. Returns how many titles were added.
-  seedTitleCache(titles: Map<number, string>): number {
+  // Existing cache entries win, except over titles that were corrected by hand.
+  // Returns how many titles were added or replaced.
+  seedTitleCache(titles: Map<number, string>, corrected: ReadonlySet<number> = new Set()): number {
     const cache = this._loadTitleCache()
-    let added = 0
+    let changed = 0
     for (const [id, title] of titles) {
-      if (title && !cache.has(id)) {
+      if (title && (corrected.has(id) ? cache.get(id) !== title : !cache.has(id))) {
         cache.set(id, title)
-        added++
+        changed++
       }
     }
-    if (added > 0) this._saveTitleCache()
-    return added
+    if (changed > 0) this._saveTitleCache()
+    return changed
   },
 
   _loadDurationCache(): Map<number, number> {

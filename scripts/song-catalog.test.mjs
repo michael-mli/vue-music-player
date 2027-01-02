@@ -26,3 +26,13 @@ test('empty fallback catalog is valid when the primary path is unavailable', asy
   assert.equal(await songService.getMaxSongNumber(), 0)
   assert.deepEqual(paths, ['/data/song_number.txt', '/song_number.txt'])
 })
+test('a title corrected by hand replaces the remembered one, other remembered titles stay', t => {
+  const original = globalThis.localStorage; t.after(() => { globalThis.localStorage = original; songService._titleCache = null })
+  const saved = new Map([[songService._TITLE_CACHE_KEY, JSON.stringify([[1, 'Wrong name'], [2, 'Remembered']])]])
+  globalThis.localStorage = { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) }
+  songService._titleCache = null
+  const index = new Map([[1, 'Right name'], [2, 'From the index'], [3, 'New']])
+  assert.equal(songService.seedTitleCache(index, new Set([1])), 2)
+  assert.deepEqual(JSON.parse(saved.get(songService._TITLE_CACHE_KEY)), [[1, 'Right name'], [2, 'Remembered'], [3, 'New']])
+  assert.equal(songService.seedTitleCache(index, new Set([1])), 0)
+})

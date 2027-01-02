@@ -47,6 +47,7 @@ The app maintains compatibility with existing file structure:
   2. `/song_number.txt` (fallback)
   3. `1282` (hardcoded fallback)
 - Song metadata index (artist/album/year/genre/language/duration): `/data/metadata.json` with `/metadata.json` fallback. Built offline by `scripts/build_metadata.py` (ID3 tags via mutagen + iTunes Search API), wrapped by `scripts/metadata.sh`, runnable from the Admin page (`POST /api/admin/metadata`) and automatically during `scripts/karaoke/ingest.sh`. Note: the production `data/` dir is a read-only share, so the file is written to the web root (`/var/www/html/others/music/metadata.json`).
+- Correcting a song by hand: give its entry `"source": "manual"`, so a rebuild keeps it and its title replaces the one browsers remember (localStorage). The first line of its lyrics file is its title too. Raise `coverVersion` when the cover file is replaced.
 
 ### Remote Cast (admins only)
 Plays on the Cast devices at home from any browser; the server is the Cast sender, so music goes on with every page closed. Ported from Mics Cinema's `remote_cast.py`.

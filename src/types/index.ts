@@ -25,6 +25,8 @@ export interface SongMeta {
   genre?: string
   language?: string
   duration?: number
+  /** 'manual' when an entry was corrected by hand: its title then replaces one a browser remembers. */
+  source?: string
   /** Raised when the song's cover is replaced: browsers keep a cover for a year. */
   coverVersion?: number
 }
