@@ -31,3 +31,30 @@ print(json.dumps([[same_lyrics(a, b) for a, b in given['cases']], pick_synced(re
   const answer = JSON.parse(execFileSync('python3', ['-c', code], { cwd: new URL('..', import.meta.url), input: JSON.stringify({ eagles, jackson, cases: cases.map(([, a, b]) => [a, b]) }) }))
   assert.deepEqual(answer, [cases.map(entry => entry[3]), true, null, true, null, null, LONGEST_GAP])
 })
+
+// The page's own look-up, with the modules it imports put in place
+const service = await readFile(new URL('../src/services/lyricsService.ts', import.meta.url), 'utf8')
+const timing = await readFile(new URL('../src/utils/lyricsTiming.ts', import.meta.url), 'utf8')
+const js = text => ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText
+const url = text => `data:text/javascript;base64,${Buffer.from(text).toString('base64')}`
+const config = url("export default { lrclibFallback: true, lrclibBaseUrl: 'http://lrclib' }; export const getLyricsUrl = n => '/lyrics/' + n, getSyncedLyricsUrl = id => '/synced/' + id, hasManualLyrics = () => false")
+const songs = url('export const songService = { getTitleFromLyrics: async () => "" }')
+const { lyricsService } = await import(url(js(service).replace(/'@\/config'/g, `'${config}'`).replace("'@/services/songService'", `'${songs}'`)
+  .replace(/'@\/utils\/lyricsTiming'/g, `'${url(js(timing))}'`).replace("'@/utils/lyricsMatch'", `'${url(outputText)}'`)))
+
+test('the page looks timed lyrics up when a song has no file, but not when it is marked as having none that fit', async t => {
+  const original = globalThis.fetch, originalWindow = globalThis.window; t.after(() => { globalThis.fetch = original; globalThis.window = originalWindow })
+  globalThis.window = globalThis
+  const asked = [], right = '[00:13.00]' + eagles.replaceAll('\n', '\n[00:14.00]')
+  globalThis.fetch = async address => {
+    asked.push(address)
+    if (address === '/synced/1') return new Response('<!doctype html>') // the app's page, for a missing file
+    if (address === '/synced/2') return new Response('[lyrics:none fit]\n')
+    return address.startsWith('http://lrclib') ? Response.json([{ duration: 145, syncedLyrics: right }]) : new Response(eagles)
+  }
+  const song = id => ({ id, title: 'You Are Not Alone', filename: '', duration: 145 })
+  assert.equal((await lyricsService.getSyncedLyrics(song(1), 145)).length, 4)
+  asked.length = 0
+  assert.equal(await lyricsService.getSyncedLyrics(song(2), 145), null)
+  assert.deepEqual(asked, ['/synced/2'])
+})

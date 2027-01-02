@@ -19,6 +19,10 @@ function pairs(text: string): Set<string> {
  * recordings, and in 6 of 10 beyond. */
 export const LONGEST_GAP = 10
 
+/** Stands in a song's .lrc when it was checked by hand that no published timed lyrics fit its recording:
+ * its plain lyrics are shown, and nothing is looked up. Also in ktv-assets.js and fetch_synced_lyrics.py. */
+export const NONE_FIT = '[lyrics:none fit]'
+
 /** Whether two lyrics, timed or not, are of one song; null when there is too little text to tell. */
 export function sameLyrics(one: string, other: string): boolean | null {
   const a = pairs(one), b = pairs(other), least = Math.min(a.size, b.size)

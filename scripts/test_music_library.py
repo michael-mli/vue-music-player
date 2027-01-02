@@ -76,6 +76,17 @@ class ImportedIngestionTests(unittest.TestCase):
         self.assertIn('preserved imported synced lyrics', result.stdout)
         self.assertEqual((out / 'link.1360.lrc').read_bytes(), self.lrc)
 
+    def test_a_song_marked_as_having_no_timed_lyrics_is_not_looked_up_even_when_forced(self):
+        out = Path(self.temp.name) / 'synced'
+        out.mkdir()
+        (out / 'link.1.lrc').write_text('[lyrics:none fit]\n')
+        env = {**os.environ, 'DATA_DIR': self.temp.name, 'DIG_MUSIC_DIR': str(self.imports), 'MUSIC_DIR': str(self.legacy)}
+        result = subprocess.run([sys.executable, str(Path(__file__).parent / 'karaoke/fetch_synced_lyrics.py'),
+                                 '--lyrics-dir', str(self.legacy / 'lyrics'), '--out-dir', str(out),
+                                 '--ids', '1', '--force'], env=env, capture_output=True, text=True, check=True)
+        self.assertIn('skipped=1', result.stdout)
+        self.assertEqual((out / 'link.1.lrc').read_text(), '[lyrics:none fit]\n')
+
     def test_mixed_gpu_batch_receives_import_ids_and_both_urls(self):
         with patch.object(gpu_pool, 'library', self.library), patch.object(gpu_pool, 'ssh_base', return_value=['ssh']), \
                 patch.object(gpu_pool.subprocess, 'run') as run:

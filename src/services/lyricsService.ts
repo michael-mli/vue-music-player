@@ -12,7 +12,7 @@ import config, { getLyricsUrl, getSyncedLyricsUrl, hasManualLyrics } from '@/con
 import { songService } from '@/services/songService'
 import type { LyricLine, Song } from '@/types'
 import { parseLrc } from '@/utils/lyricsTiming'
-import { LONGEST_GAP, sameLyrics } from '@/utils/lyricsMatch'
+import { LONGEST_GAP, NONE_FIT, sameLyrics } from '@/utils/lyricsMatch'
 export { parseLrc, activeLineIndex } from '@/utils/lyricsTiming'
 
 const LRCLIB_TIMEOUT_MS = 10_000
@@ -47,8 +47,9 @@ class LyricsService {
   }
 
   private async loadLyrics(song: Song, duration?: number): Promise<LyricLine[] | null> {
-    let lines = await this.fetchFromServer(song.id)
-    if (!lines && config.lrclibFallback) {
+    const own = await this.fetchFromServer(song.id)
+    let lines = own?.length ? own : null
+    if (!own && config.lrclibFallback) {
       lines = await this.fetchFromLrclib(song, duration)
     }
 
@@ -56,14 +57,16 @@ class LyricsService {
     return lines
   }
 
-  /** Read the pre-fetched .lrc from the server cache. Null if absent/unparseable. */
+  /** Read the pre-fetched .lrc from the server cache. Null if absent/unparseable, [] when known to have none. */
   private async fetchFromServer(id: number): Promise<LyricLine[] | null> {
     try {
       const res = await fetch(getSyncedLyricsUrl(id))
       if (!res.ok) return null
       // Missing files fall through nginx's SPA rewrite to index.html (HTML has no
       // [mm:ss] tags), so parseLrc yields [] and we correctly treat it as "no match".
-      const parsed = parseLrc(await res.text())
+      const text = await res.text()
+      if (text.startsWith(NONE_FIT)) return []
+      const parsed = parseLrc(text)
       return parsed.length ? parsed : null
     } catch {
       return null

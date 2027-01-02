@@ -108,6 +108,11 @@ lyrics, and its length with the song's (10 s at most, as other recordings of a s
 and take nothing rather than another song's lines. Keep the two in step;
 `npm run test:lyrics` checks both on the same cases.
 
+**No timed lyrics that fit:** a published version can have the right words and a near length and still
+run seconds off. Where that was found by listening, the song's `.lrc` holds only `[lyrics:none fit]`: the page
+and the KTV party show the plain lyrics, and neither the page nor `fetch_synced_lyrics.py` (even with
+`--force`) looks any up. Replace the file to give the song timed lyrics after all.
+
 ### Rendering & fallback (`LyricsPanel.vue`)
 
 ```

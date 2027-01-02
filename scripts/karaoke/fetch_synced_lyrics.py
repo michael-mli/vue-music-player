@@ -90,6 +90,10 @@ def same_lyrics(one, other):
     return None if least < 12 else len(a & b) / least >= 0.2
 
 
+# Stands in a song's .lrc when no published timed lyrics fit its recording (src/utils/lyricsMatch.ts)
+NONE_FIT = "[lyrics:none fit]"
+
+
 def pick_synced(results, duration, plain=""):
     synced = [r for r in results if r.get("syncedLyrics") and r["syncedLyrics"].strip()
               and same_lyrics(plain, r["syncedLyrics"]) is not False
@@ -156,7 +160,7 @@ def main():
                 found += 1
                 print(f'ok {sid} preserved imported synced lyrics', flush=True)
             continue
-        if os.path.exists(outp) and not args.force:
+        if os.path.exists(outp) and (not args.force or Path(outp).read_text(encoding="utf-8", errors="ignore").startswith(NONE_FIT)):
             skipped += 1
             continue
         title = read_title(args.lyrics_dir, sid)

@@ -11,6 +11,9 @@ const MAX_DURATION_MS = 10 * 60 * 1000
 
 // Resolve only numeric catalog IDs against operator-owned roots. Descriptor
 // versions are content hashes; no caller-supplied path or URL is accepted.
+// Stands in a song's .lrc when no published timed lyrics fit its recording (src/utils/lyricsMatch.ts).
+const NONE_FIT = '[lyrics:none fit]'
+
 export function createKtvAssets({ musicRoot, karaokeRoot, importRoot, syncedRoot, lyricsRoot, ffprobe = 'ffprobe' }) {
   const cache = new Map()
   async function file(root, name, url, required = false, limit = MAX_AUDIO_BYTES) {
@@ -47,8 +50,9 @@ export function createKtvAssets({ musicRoot, karaokeRoot, importRoot, syncedRoot
     const imported = await file(importRoot, `link.${songId}.mp3`, `/api/dig/files/link.${songId}.mp3`)
     const original = imported || await file(musicRoot, `link.${songId}.mp3`, `/data/link.${songId}.mp3`)
     const instrumental = await file(karaokeRoot, `link.${songId}.instrumental.mp3`, `/karaoke/link.${songId}.instrumental.mp3`, true)
-    const lyric = (imported && await file(path.join(importRoot, 'synced'), `link.${songId}.lrc`, null, false, 128 * 1024)) ||
+    const timed = (imported && await file(path.join(importRoot, 'synced'), `link.${songId}.lrc`, null, false, 128 * 1024)) ||
       await file(syncedRoot, `link.${songId}.lrc`, null, false, 128 * 1024)
+    const lyric = timed && !(timed.bytes < 200 && (await readFile(timed.filename, 'utf8')).startsWith(NONE_FIT)) ? timed : null
     const manual = !lyric && ((imported && await file(path.join(importRoot, 'lyrics'), `link.${songId}.mp3.l`, null, false, 128 * 1024)) ||
       await file(lyricsRoot, `link.${songId}.mp3.l`, null, false, 128 * 1024))
     const signature = [instrumental, original, lyric, manual].map(info => info ? `${info.filename}:${info.signature}` : '').join('|')
