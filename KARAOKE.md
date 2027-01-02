@@ -113,6 +113,10 @@ run seconds off. Where that was found by listening, the song's `.lrc` holds only
 and the KTV party show the plain lyrics, and neither the page nor `fetch_synced_lyrics.py` (even with
 `--force`) looks any up. Replace the file to give the song timed lyrics after all.
 
+**Corrected times:** a `.lrc` whose times were put right has a line `[timed:2027-01-02]` (the date; any new
+text will do). A visitor's own correction of a song is kept with the timing it was made for, and dropped when
+the file says it has another one.
+
 ### Rendering & fallback (`LyricsPanel.vue`)
 
 ```

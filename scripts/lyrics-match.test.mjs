@@ -38,9 +38,13 @@ const timing = await readFile(new URL('../src/utils/lyricsTiming.ts', import.met
 const js = text => ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText
 const url = text => `data:text/javascript;base64,${Buffer.from(text).toString('base64')}`
 const config = url("export default { lrclibFallback: true, lrclibBaseUrl: 'http://lrclib' }; export const getLyricsUrl = n => '/lyrics/' + n, getSyncedLyricsUrl = id => '/synced/' + id, hasManualLyrics = () => false")
+const offset = await readFile(new URL('../src/utils/lyricsOffset.ts', import.meta.url), 'utf8')
+const told = globalThis.timingsTold = []
+const offsets = url('export const matchLyricsTiming = (...now) => globalThis.timingsTold.push(now)')
 const songs = url('export const songService = { getTitleFromLyrics: async () => "" }')
 const { lyricsService } = await import(url(js(service).replace(/'@\/config'/g, `'${config}'`).replace("'@/services/songService'", `'${songs}'`)
-  .replace(/'@\/utils\/lyricsTiming'/g, `'${url(js(timing))}'`).replace("'@/utils/lyricsMatch'", `'${url(outputText)}'`)))
+  .replace(/'@\/utils\/lyricsTiming'/g, `'${url(js(timing))}'`).replace("'@/utils/lyricsMatch'", `'${url(outputText)}'`)
+  .replace("'@/composables/useLyricsOffset'", `'${offsets}'`).replace("'@/utils/lyricsOffset'", `'${url(js(offset))}'`)))
 
 test('the page looks timed lyrics up when a song has no file, but not when it is marked as having none that fit', async t => {
   const original = globalThis.fetch, originalWindow = globalThis.window; t.after(() => { globalThis.fetch = original; globalThis.window = originalWindow })
@@ -57,4 +61,15 @@ test('the page looks timed lyrics up when a song has no file, but not when it is
   asked.length = 0
   assert.equal(await lyricsService.getSyncedLyrics(song(2), 145), null)
   assert.deepEqual(asked, ['/synced/2'])
+})
+
+test('the page tells which timing a song has, so that older corrections of it are dropped', async t => {
+  const original = globalThis.fetch; t.after(() => { globalThis.fetch = original })
+  const files = { '/synced/71': '[timed:2027-01-02]\n[00:01.00]One', '/synced/72': '[00:01.00]One', '/synced/73': '<html></html>' }
+  globalThis.fetch = async path => ({ ok: path in files, text: async () => files[path], json: async () => [] })
+  told.length = 0
+  assert.deepEqual(await lyricsService.getSyncedLyrics({ id: 71, title: 'One' }), [{ time: 1, text: 'One' }])
+  await lyricsService.getSyncedLyrics({ id: 72, title: 'One' })
+  await lyricsService.getSyncedLyrics({ id: 73, title: '' })
+  assert.deepEqual(told, [[71, '2027-01-02'], [72, '']])
 })

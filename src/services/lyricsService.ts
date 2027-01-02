@@ -12,6 +12,8 @@ import config, { getLyricsUrl, getSyncedLyricsUrl, hasManualLyrics } from '@/con
 import { songService } from '@/services/songService'
 import type { LyricLine, Song } from '@/types'
 import { parseLrc } from '@/utils/lyricsTiming'
+import { matchLyricsTiming } from '@/composables/useLyricsOffset'
+import { lyricsTiming } from '@/utils/lyricsOffset'
 import { LONGEST_GAP, NONE_FIT, sameLyrics } from '@/utils/lyricsMatch'
 export { parseLrc, activeLineIndex } from '@/utils/lyricsTiming'
 
@@ -67,7 +69,9 @@ class LyricsService {
       const text = await res.text()
       if (text.startsWith(NONE_FIT)) return []
       const parsed = parseLrc(text)
-      return parsed.length ? parsed : null
+      if (!parsed.length) return null
+      matchLyricsTiming(id, lyricsTiming(text))
+      return parsed
     } catch {
       return null
     }

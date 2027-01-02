@@ -16,7 +16,7 @@ const offsetModule = ts.transpileModule(offsetSource, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
 })
 const { normalizeLyricsOffset, parseLyricsOffsets, lyricSeekTime, MAX_LYRICS_OFFSET,
-  offsetFromSingingStart, singingStartLineIndex, parseLyricsStartLines, singingLineTime } = await import(
+  offsetFromSingingStart, singingStartLineIndex, parseLyricsStartLines, singingLineTime, lyricsTiming } = await import(
   `data:text/javascript;base64,${Buffer.from(offsetModule.outputText).toString('base64')}`
 )
 
@@ -177,4 +177,37 @@ test('enhanced lyrics align the first sung word even when the line tag is earlie
   assert.equal(singingLineTime(line), 12)
   assert.equal(offsetFromSingingStart(singingLineTime(line), 20, 180), 8)
   assert.equal(singingLineTime({ time: 10, text: 'Standard line' }), 10)
+})
+
+test('a correction is dropped once the song\'s .lrc is corrected, and only then', async () => {
+  assert.equal(lyricsTiming('[ar:Artist]\n[timed:2027-01-02]\n[00:01.00]One'), '2027-01-02')
+  assert.equal(lyricsTiming('[00:01.00]One [timed:no]'), '')
+  assert.deepEqual(parseLrc('[timed:2027-01-02]\n[00:01.00]One'), [{ time: 1, text: 'One' }])
+
+  const store = new Map([['music-player-lyrics-offsets', '{"1":5,"2":-3,"3":2}'],
+    ['music-player-lyrics-start-lines', '{"1":{"time":4,"text":"One"}}']])
+  globalThis.localStorage = { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) }
+  const file = await readFile(new URL('../src/composables/useLyricsOffset.ts', import.meta.url), 'utf8')
+  const code = ts.transpileModule(file, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText
+    .replace(/'vue'/, `'${import.meta.resolve('vue')}'`)
+    .replace(/'@\/utils\/lyricsOffset'/, `'data:text/javascript;base64,${Buffer.from(offsetModule.outputText).toString('base64')}'`)
+  const open = async visit => (await import(`data:text/javascript;base64,${Buffer.from(`${code}\n// ${visit}`).toString('base64')}`))
+  const { ref } = await import('vue')
+  const saved = () => JSON.parse(store.get('music-player-lyrics-offsets'))
+
+  let page = await open(1)
+  page.matchLyricsTiming(1, '2027-01-02') // corrected since
+  page.matchLyricsTiming(2, '') // never corrected
+  assert.deepEqual(saved(), { 2: -3, 3: 2 })
+  assert.equal(page.useLyricsOffset(ref(1)).offset.value, 0)
+  assert.equal(page.useLyricsOffset(ref(1)).startLine.value, undefined)
+  assert.equal(page.useLyricsOffset(ref(2)).offset.value, -3)
+
+  page.useLyricsOffset(ref(1)).setOffset(0.4) // a correction of the new times stays
+  page = await open(2)
+  page.matchLyricsTiming(1, '2027-01-02')
+  assert.equal(page.useLyricsOffset(ref(1)).offset.value, 0.4)
+  page.matchLyricsTiming(1, '2027-03-01') // until they are corrected again
+  assert.deepEqual(saved(), { 2: -3, 3: 2 })
+  delete globalThis.localStorage
 })

@@ -4,6 +4,8 @@ import type { LyricLine } from '../types'
 export const MAX_LYRICS_OFFSET = 24 * 60 * 60
 export const LYRICS_OFFSET_KEY = 'music-player-lyrics-offsets'
 export const LYRICS_START_LINE_KEY = 'music-player-lyrics-start-lines'
+/** Which timing of the song's .lrc a saved correction was made for. */
+export const LYRICS_TIMING_KEY = 'music-player-lyrics-timings'
 export type LyricsStartLine = Pick<LyricLine, 'time' | 'text'>
 
 export function singingLineTime(line: LyricLine): number {
@@ -23,6 +25,19 @@ export function parseLyricsOffsets(raw: string | null): Record<string, number> {
     return Object.fromEntries(Object.entries(data)
       .filter(([id, value]) => /^\d+$/.test(id) && typeof value === 'number' && Number.isFinite(value))
       .map(([id, value]) => [id, normalizeLyricsOffset(value as number)]))
+  } catch { return {} }
+}
+
+/** A .lrc whose times were corrected says so, `[timed:2027-01-02]`: corrections made for the old times no longer fit. */
+export function lyricsTiming(lrc: string): string {
+  return lrc.match(/^\[timed:([\w-]+)\]/im)?.[1] ?? ''
+}
+
+export function parseLyricsTimings(raw: string | null): Record<string, string> {
+  try {
+    const data: unknown = JSON.parse(raw ?? '{}')
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return {}
+    return Object.fromEntries(Object.entries(data).filter(([id, value]) => /^\d+$/.test(id) && typeof value === 'string' && value))
   } catch { return {} }
 }
 
